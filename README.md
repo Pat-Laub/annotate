@@ -54,6 +54,16 @@ test/                         DOM-free unit tests (node:test)
 tests/                        Playwright, across chromium, firefox and webkit
 ```
 
+## Colours
+
+The rail and its trays are white by default. A deck can recolour them by
+setting these CSS variables, for example inside its own
+`@media (prefers-color-scheme: dark)` block: `--ink-panel-bg`,
+`--ink-panel-fg`, `--ink-panel-title`, `--ink-panel-muted`,
+`--ink-panel-rule`, `--ink-panel-hover`, and `--ink-swatch-ring` (a
+`box-shadow` around each colour dot, so a dark ink stays visible on a dark
+rail).
+
 ## Saved ink
 
 Ink is kept in `localStorage` under `reveal-ink-v7:<deck path>`, and the panel
