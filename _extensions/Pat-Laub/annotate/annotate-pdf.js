@@ -68,16 +68,34 @@
     return out.join('\n');
   }
 
-  function transformedPaths(strokes, scale, pageHeight) {
-    var commands = ['q', number(scale) + ' 0 0 ' + number(-scale) + ' 0 ' + number(pageHeight) + ' cm'];
+  // The commands that fill each `{ colour, path }` in turn.
+  function fills(strokes) {
+    var commands = [];
     (strokes || []).forEach(function (stroke) {
       if (!stroke.path) return;
-      commands.push(colour(stroke.colour) + ' rg');
-      commands.push(quadraticPathToPdf(stroke.path));
-      commands.push('f');
+      commands.push(colour(stroke.colour) + ' rg', quadraticPathToPdf(stroke.path), 'f');
     });
-    commands.push('Q');
-    return commands.join('\n');
+    return commands;
+  }
+
+  function transformedPaths(strokes, scale, pageHeight) {
+    return ['q', number(scale) + ' 0 0 ' + number(-scale) + ' 0 ' + number(pageHeight) + ' cm']
+      .concat(fills(strokes), 'Q').join('\n');
+  }
+
+  // Highlighter strokes sit in a transparency group, so the 40% multiply the
+  // live layer gets from CSS applies once to their union; /ca on each fill
+  // would let overlapping strokes compound into dark blotches.
+  var HIGHLIGHTER_STATE = '<< /Type /ExtGState /ca 0.4 /CA 0.4 /BM /Multiply >>';
+
+  function highlighterForm(width, height, contents) {
+    return stream(
+      '/Type /XObject /Subtype /Form /FormType 1' +
+      ' /BBox [0 0 ' + number(width) + ' ' + number(height) + ']' +
+      ' /Group << /S /Transparency /CS /DeviceRGB /I true /K false >>' +
+      ' /Resources << >>',
+      contents
+    );
   }
 
   var WIN_ANSI = {
@@ -171,8 +189,7 @@
     objects[catalogRef] = '<< /Type /Catalog /Pages ' + pagesRef + ' 0 R >>';
     objects[pagesRef] = '<< /Type /Pages /Count ' + records.length + ' /Kids [' +
       records.map(function (record) { return record.page + ' 0 R'; }).join(' ') + '] >>';
-    objects[highlighterStateRef] =
-      '<< /Type /ExtGState /ca 0.4 /CA 0.4 /BM /Multiply >>';
+    objects[highlighterStateRef] = HIGHLIGHTER_STATE;
     objects[fontRef] =
       '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
 
@@ -206,13 +223,8 @@
       objects[record.content] = stream('', content.join('\n'));
 
       if (record.form) {
-        var highlighterContent = transformedPaths(record.highlighters, scale, pageHeight);
-        objects[record.form] = stream(
-          '/Type /XObject /Subtype /Form /FormType 1' +
-          ' /BBox [0 0 ' + number(pageWidth) + ' ' + number(pageHeight) + ']' +
-          ' /Group << /S /Transparency /CS /DeviceRGB /I true /K false >>' +
-          ' /Resources << >>',
-          highlighterContent
+        objects[record.form] = highlighterForm(
+          pageWidth, pageHeight, transformedPaths(record.highlighters, scale, pageHeight)
         );
       }
     });
@@ -476,36 +488,13 @@
     };
   }
 
-  function highlighterForm(page, options) {
-    var out = [];
-    page.highlighter.forEach(function (stroke) {
-      out.push(colour(stroke.colour) + ' rg');
-      out.push(quadraticPathToPdf(stroke.path));
-      out.push('f');
-    });
-    var contents = out.join('\n');
-    return '<< /Type /XObject /Subtype /Form /FormType 1' +
-      ' /BBox [0 0 ' + number(options.width) + ' ' + number(options.height) + ']' +
-      ' /Group << /S /Transparency /CS /DeviceRGB /I true /K false >>' +
-      ' /Resources << >> /Length ' + contents.length + ' >>\nstream\n' + contents + '\nendstream';
-  }
-
   function inkStream(page, spot, options) {
     var out = ['q'];
     out.push([number(spot.sx), 0, 0, number(-spot.sy), number(spot.x), number(spot.y)].join(' ') + ' cm');
     // Clip to the same fixed slide box used by the live annotation SVG.
     out.push('0 0 ' + number(options.width) + ' ' + number(options.height) + ' re W n');
-    // The highlighter strokes sit in a transparency group, /InkHLForm, so the
-    // 40% multiply the live layer gets from CSS applies once to their union;
-    // /ca on each fill would let overlapping strokes compound into dark blotches.
     if (page.highlighter.length) out.push('q /InkHL gs /InkHLForm Do Q');
-    page.pen.forEach(function (stroke) {
-      out.push(colour(stroke.colour) + ' rg');
-      out.push(quadraticPathToPdf(stroke.path));
-      out.push('f');
-    });
-    out.push('Q');
-    return out.join('\n');
+    return out.concat(fills(page.pen), 'Q').join('\n');
   }
 
   /* ------------------------------ writing it out -------------------------- */
@@ -620,9 +609,9 @@
 
       if (page.highlighter.length) {
         if (highlight === null) {
-          highlight = add('<< /Type /ExtGState /ca 0.4 /CA 0.4 /BM /Multiply >>');
+          highlight = add(HIGHLIGHTER_STATE);
         }
-        var form = add(highlighterForm(page, options));
+        var form = add(highlighterForm(options.width, options.height, fills(page.highlighter).join('\n')));
         var shaded = withResource(dict, '/ExtGState', '/InkHL', highlight);
         if (shaded) shaded = withResource(shaded, '/XObject', '/InkHLForm', form);
         // No room for the state: draw the highlighter as opaque ink rather

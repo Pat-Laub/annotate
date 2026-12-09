@@ -164,23 +164,23 @@
       return section;
     }
 
-    function ensure(wanted, sync) {
+    function ensure(wanted) {
       wanted = Math.max(1, Math.min(MAX_PAGES, Math.floor(Number(wanted) || 1)));
       var added = null;
       while (pageIds.length < wanted) added = appendOne();
-      if (sync && added) syncPages();
+      if (added) syncPages();
       else persist();
       return added || pageSections()[Math.min(wanted, pageIds.length) - 1];
     }
 
-    function ensureIds(values, sync) {
+    function ensureIds(values) {
       var added = null;
       normalisePageIds(values).forEach(function (id) {
         if (pageIds.indexOf(id) !== -1) return;
         pageIds.push(id);
         added = doc.getElementById(id) || makePage(id);
       });
-      if (sync && added) syncPages();
+      if (added) syncPages();
       else persist();
       return added;
     }
@@ -252,9 +252,9 @@
       append: append,
       count: function () { return pageIds.length; },
       ids: function () { return pageIds.slice(); },
-      ensure: function (count) { return ensure(count, true); },
-      ensureIds: function (ids) { return ensureIds(ids, true); },
-      ensureForKeys: function (keys) { return ensureIds(keys, true); },
+      ensure: ensure,
+      ensureIds: ensureIds,
+      ensureForKeys: ensureIds,
       canRemove: function () { return pageIds.length > 1; },
       removeCurrent: removeCurrent
     };

@@ -81,19 +81,17 @@
   var RESIZE_HANDLE = 12; // selection-corner display and touch hit radius
   var UNDO_DEPTH = 40;  // snapshots kept per slide
 
-  // How far each layer reaches beyond the slide, as a multiple of the deck's
-  // The layers fill the fixed stage, which is the whole authored page. Nothing
-  // is letterboxed inside it, so a pointer that goes down anywhere on screen is
-  // already over the layer and no overscan is needed; before the stage existed
-  // this was 1, covering a deck's width and height either side of the slide.
-  var OVERSCAN = 0;
+  // The fixed stage the deck is shown on, where it has one, and what the tools
+  // hang off: that, or the reveal frame.
+  function deckStage() { return document.querySelector('[data-deck-stage]'); }
+  function deckFrame() { return deckStage() || Reveal.getRevealElement(); }
 
   // Ink is drawn and stored in the coordinates of the authored page. The stage
   // publishes that page's size on itself, which is the same value its own fit
   // transform uses, so there is one source of truth and nothing to keep in
   // step by hand. Without a stage, the reveal frame is the page.
   function pageSize() {
-    var stage = document.querySelector('[data-deck-stage]');
+    var stage = deckStage();
     if (stage) {
       var css = getComputedStyle(stage);
       return [
@@ -142,6 +140,7 @@
     tolerance: 2    // simplification tolerance; ink is sampled far finer than needed
   };
   var SVG_NS = 'http://www.w3.org/2000/svg';
+  var KINDS = ['highlighter', 'pen', 'text'];   // a layer each, lowest first
   // The format version is in the key, so ink written by an older build is not
   // read rather than mis-read. v6 stored the points as plain JSON; v7 packs
   // them (annotate-codec.js) and keeps every sample instead of thinning.
@@ -209,7 +208,7 @@
   // c: colour, f: font size, v: value, p: four box corners }. Everything that
   // affects rendering travels with the annotation.
   var widths = readWidths(); // active presets for the next stroke of each tool
-  var ink = MUX === 'viewer' ? {} : read();
+  var ink = MUX === 'viewer' ? {} : readInk(STORE);
   var undos = {}, redos = {};// { slideKey: [JSON snapshot, ...] }
   // Whether the tools are in hand from the start; set in init() from the deck's
   // own config, since the option only exists once Reveal is configured. A blank
@@ -236,7 +235,7 @@
   var fading = new WeakSet();
   var selected = [];         // strokes enclosed by the current lasso
   var lasso = null;          // { p, el } while a selection loop is being drawn
-  var moving = null;         // original points while selected strokes are dragged
+  var moving = null;         // start and original strokes while a selection is dragged
   var resizing = null;       // fixed corner and originals while selection scales
   var textMoving = null;     // pending tap, or direct drag, on committed text
   var editing = null;        // in-place textarea and its uncommitted text-box draft
@@ -245,7 +244,6 @@
   var thinned = new WeakMap();         // stroke -> its simplified points
   var overviewPoints = new WeakMap();  // the same, thinned for a preview cell
   var layers = {};           // one SVG per rendered annotation type; see build()
-  var view;                  // every layer's viewBox, in slide coordinates
   // On an iPad this deck assumes an Apple Pencil is available, so fingers are
   // navigation/palm input from the first touch. Elsewhere, touch and mouse can
   // doodle until an actual pen is observed.
@@ -257,7 +255,7 @@
   var activePointer = null;  // only this contact may move or finish the live gesture
   var hovers = 0;            // consecutive hovering mouse moves; see hover()
   var sessionStarted = Date.now();
-  var erased = MUX === 'viewer' ? {} : readErased();   // slide key -> strokes rubbed out, in the order they went
+  var erased = MUX === 'viewer' ? {} : readInk(ERASED_STORE);   // slide key -> strokes rubbed out, in the order they went
   var lastRub = null;     // the erase an undo would reverse, so a misfire can be marked as one
   var laser = false;         // the mouse leaves a fading trail; see the laser section
   var laserT0 = 0, laserLast = 0;  // when the sweep in hand began, and last moved
@@ -267,13 +265,40 @@
   var beamOrigin = null;     // local time the sweep being shown counts from
   var laserLayer, laserFrame = 0;
   var diagnostics = [];      // bounded, session-only input trace; exported with ink
-  var W, H, slides, surface, panel, picker, toggle, guide, rulesPath, selectionLayer, selectionBox, saveTimer;
+  var W, H, slides, surface, panel, picker, toggle, guide, rulesPath, selectionLayer, saveTimer;
   var storageFull = false;   // the last save hit the origin's quota
+
+  /* -------------------------------- helpers ------------------------------ */
+
+  // Storage can be blocked outright: a setting that cannot be read was never
+  // made, and one that cannot be kept lasts as long as the page does.
+  function stored(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  function storedJson(key) {
+    try { return JSON.parse(stored(key)); } catch (e) { return null; }
+  }
+
+  function store(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* full or blocked */ }
+  }
+
+  function clamp(v, lo, hi) { return hi < lo ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)); }
+
+  function svg(name, attributes) {
+    var el = document.createElementNS(SVG_NS, name);
+    Object.keys(attributes).forEach(function (key) { el.setAttribute(key, attributes[key]); });
+    return el;
+  }
+
+  // Everything drawn over the deck is drawn in the authored page's coordinates.
+  function pageSvg(className) {
+    return svg('svg', { class: className, viewBox: '0 0 ' + W + ' ' + H });
+  }
 
   /* ------------------------------ stroke maths --------------------------- */
 
-  // perfect-freehand returns the stroke's outline as a polygon; draw it as a
-  // path of quadratic curves through the midpoints, which rounds the corners.
   // A coordinate is written to the nearest tenth of a page unit, which on the
   // stage's 3744-unit page is a fraction of a device pixel. Left alone these
   // come out of perfect-freehand as full doubles, and a page of handwriting is
@@ -281,15 +306,9 @@
   // copy of every page at once, pays for all at once.
   function round(n) { return Math.round(n * 10) / 10; }
 
-  function pathData(stroke, unfinished) {
-    var o = TOOLS[stroke.t];
-    if (stroke.s && o.simulated) o = o.simulated;
-    var pts = getStroke(stroke.p, {
-      size: stroke.w * (o.share || 1),
-      thinning: o.thinning, smoothing: o.smoothing,
-      streamline: o.streamline, easing: o.easing,
-      simulatePressure: stroke.s, last: !unfinished
-    });
+  // perfect-freehand returns the stroke's outline as a polygon; draw it as a
+  // path of quadratic curves through the midpoints, which rounds the corners.
+  function outlinePath(pts) {
     if (!pts.length) return '';
     var d = ['M', round(pts[0][0]), round(pts[0][1]), 'Q'];
     for (var i = 0; i < pts.length; i++) {
@@ -299,11 +318,19 @@
     return d.join(' ') + ' Z';
   }
 
+  function pathData(stroke, unfinished) {
+    var o = TOOLS[stroke.t];
+    if (stroke.s && o.simulated) o = o.simulated;
+    return outlinePath(getStroke(stroke.p, {
+      size: stroke.w * (o.share || 1),
+      thinning: o.thinning, smoothing: o.smoothing,
+      streamline: o.streamline, easing: o.easing,
+      simulatePressure: stroke.s, last: !unfinished
+    }));
+  }
+
   function pathFor(stroke, unfinished) {
-    var el = document.createElementNS(SVG_NS, 'path');
-    el.setAttribute('fill', stroke.c);
-    el.setAttribute('d', pathData(stroke, unfinished));
-    return el;
+    return svg('path', { fill: stroke.c, d: pathData(stroke, unfinished) });
   }
 
   // A stroke in progress is redrawn every frame, and pathData() builds its
@@ -421,18 +448,13 @@
 
   function textFor(annotation) {
     var box = itemBox(annotation), padding = annotation.f * TEXT.padding;
-    var group = document.createElementNS(SVG_NS, 'g');
-    group.setAttribute('class', 'ink-text-item');
-    group.setAttribute('aria-label', annotation.v || 'Text box');
-    var text = document.createElementNS(SVG_NS, 'text');
-    text.setAttribute('x', box[0] + padding);
-    text.setAttribute('y', box[1] + padding + annotation.f);
-    text.setAttribute('fill', annotation.c);
-    text.setAttribute('font-size', annotation.f);
-    text.setAttribute('font-family', 'system-ui, sans-serif');
+    var group = svg('g', { class: 'ink-text-item', 'aria-label': annotation.v || 'Text box' });
+    var text = svg('text', {
+      x: box[0] + padding, y: box[1] + padding + annotation.f,
+      fill: annotation.c, 'font-size': annotation.f, 'font-family': 'system-ui, sans-serif'
+    });
     textLines(annotation).forEach(function (line, index) {
-      var span = document.createElementNS(SVG_NS, 'tspan');
-      span.setAttribute('x', box[0] + padding);
+      var span = svg('tspan', { x: box[0] + padding });
       if (index) span.setAttribute('dy', annotation.f * TEXT.lineHeight);
       span.textContent = line || '\u00a0';
       text.appendChild(span);
@@ -447,6 +469,21 @@
     return el;
   }
 
+  // Lay a slide's finished ink over a copy of it, a layer to each kind it has.
+  function layInk(list, makeLayer, draw) {
+    KINDS.forEach(function (t) {
+      var drawn = list.filter(function (annotation) { return annotation.t === t; });
+      if (!drawn.length) return;
+      var layer = makeLayer(t);
+      drawn.forEach(function (annotation) { layer.appendChild(draw(annotation)); });
+    });
+  }
+
+  function fade(annotation) {
+    var el = nodes.get(annotation);
+    if (el) el.classList.add('ink-fading');
+  }
+
   function updateElement(annotation) {
     var old = nodes.get(annotation);
     if (!old) return;
@@ -459,139 +496,26 @@
     }
   }
 
-  // Distance from (x, y) to the segment a–b: erasing tests segments, not just
-  // points, so a fast (and therefore sparsely sampled) stroke is still hit.
-  function segDist(x, y, a, b) {
-    var dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
-    var t = len ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / len)) : 0;
-    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
-  }
-
   function touches(stroke, x, y) {
     if (isText(stroke)) return AnnotationGeometry.insideBounds([x, y], itemBox(stroke), ERASER);
     var r = ERASER + stroke.w / 2, p = stroke.p;
     for (var i = 0; i < p.length; i++) {
-      if (segDist(x, y, p[i], p[i + 1] || p[i]) <= r) return true;
+      if (AnnotationGeometry.segmentDistance(x, y, p[i], p[i + 1] || p[i]) <= r) return true;
     }
     return false;
   }
 
-  function selectedBounds() {
-    return AnnotationGeometry.pointsBounds(selected.reduce(function (all, s) {
+  function strokesBounds(list) {
+    return AnnotationGeometry.pointsBounds(list.reduce(function (all, s) {
       return all.concat(s.p);
     }, []));
-  }
-
-  // Ramer-Douglas-Peucker: drop the points that are not doing anything, so the
-  // scribble tests below compare tens of segments rather than hundreds.
-  function simplify(p, tol) {
-    if (p.length < 3) return p;
-    var a = p[0], b = p[p.length - 1], far = 0, max = -1;
-    for (var i = 1; i < p.length - 1; i++) {
-      var d = segDist(p[i][0], p[i][1], a, b);
-      if (d > max) { max = d; far = i; }
-    }
-    if (max <= tol) return [a, b];
-    return simplify(p.slice(0, far + 1), tol).slice(0, -1).concat(simplify(p.slice(far), tol));
   }
 
   // Finished strokes never change, so simplify each of them once.
   function thin(stroke) {
     var p = thinned.get(stroke);
-    if (!p) thinned.set(stroke, p = simplify(stroke.p, SCRIBBLE.tolerance));
+    if (!p) thinned.set(stroke, p = AnnotationGeometry.simplify(stroke.p, SCRIBBLE.tolerance));
     return p;
-  }
-
-  // Padded, so that a perfectly straight stroke — a fraction bar, an axis — has
-  // an area to overlap with and can still be scribbled out.
-  function bounds(p) {
-    var s = SCRIBBLE.slack;
-    var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (var i = 0; i < p.length; i++) {
-      x0 = Math.min(x0, p[i][0]); x1 = Math.max(x1, p[i][0]);
-      y0 = Math.min(y0, p[i][1]); y1 = Math.max(y1, p[i][1]);
-    }
-    return [x0 - s, y0 - s, x1 + s, y1 + s];
-  }
-
-  // Intersection area as a fraction of the smaller box: a cheap filter that
-  // costs nothing, ahead of the crossing count that actually decides.
-  function overlap(a, b) {
-    var w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
-    var h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
-    if (w <= 0 || h <= 0) return 0;
-    return w * h / Math.min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]));
-  }
-
-  // The direction of greatest variance: the first principal component, which
-  // for a 2x2 covariance matrix is one line of algebra rather than anything
-  // iterative. Third is the spread along it against the spread across it.
-  function axis(p) {
-    var mx = 0, my = 0, xx = 0, xy = 0, yy = 0, i;
-    for (i = 0; i < p.length; i++) { mx += p[i][0]; my += p[i][1]; }
-    mx /= p.length; my /= p.length;
-    for (i = 0; i < p.length; i++) {
-      var dx = p[i][0] - mx, dy = p[i][1] - my;
-      xx += dx * dx; xy += dx * dy; yy += dy * dy;
-    }
-    var a = 0.5 * Math.atan2(2 * xy, xx - yy);
-    var mid = (xx + yy) / 2, off = Math.hypot((xx - yy) / 2, xy);
-    return [Math.cos(a), Math.sin(a), Math.sqrt((mid + off) / Math.max(mid - off, 1e-9))];
-  }
-
-  // How many times a stroke doubles back along its own long axis. Measuring
-  // along that axis is what separates a scribble, which sweeps back over
-  // itself, from a wave, which keeps going however much it wiggles across it.
-  // `travel` is hysteresis: the stroke has to come back a real distance rather
-  // than jitter over a turning point.
-  function reversals(p) {
-    var u = axis(p), n = 0, dir = 0, turn = null;
-    for (var i = 0; i < p.length; i++) {
-      var at = p[i][0] * u[0] + p[i][1] * u[1];
-      if (turn === null) { turn = at; continue; }
-      var d = at - turn;
-      if (!dir) {
-        if (Math.abs(d) >= SCRIBBLE.travel) { dir = d > 0 ? 1 : -1; turn = at; }
-      } else if (d * dir > 0) {
-        turn = at;  // still going the same way; carry the turning point along
-      } else if (Math.abs(d) >= SCRIBBLE.travel) {
-        n++; dir = -dir; turn = at;
-      }
-    }
-    return n;
-  }
-
-  // How far a stroke got, against how far it went to get there. A scribble
-  // sweeps back and forth over one spot and so scores near zero; a letter,
-  // however much it doubles back on its way, still ends up somewhere.
-  function progress(p) {
-    var path = 0;
-    for (var i = 1; i < p.length; i++) {
-      path += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
-    }
-    if (!path) return 1;
-    return Math.hypot(p[p.length - 1][0] - p[0][0], p[p.length - 1][1] - p[0][1]) / path;
-  }
-
-  // Segment-segment crossings between two polylines, up to `limit` — the caller
-  // only asks whether there are at least that many, so stop counting there.
-  function crossings(a, b, limit) {
-    var n = 0;
-    for (var i = 1; i < a.length; i++) {
-      for (var j = 1; j < b.length; j++) {
-        if (crosses(a[i - 1], a[i], b[j - 1], b[j]) && ++n >= limit) return n;
-      }
-    }
-    return n;
-  }
-
-  function crosses(a, b, c, d) {
-    function side(p, q, r) {
-      return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-    }
-    // Each segment must have the other's endpoints on opposite sides of it.
-    return (side(c, d, a) > 0) !== (side(c, d, b) > 0) &&
-      (side(a, b, c) > 0) !== (side(a, b, d) > 0);
   }
 
   /* ------------------------------- the model ----------------------------- */
@@ -612,10 +536,14 @@
   function snapshot(key) {
     lastRub = null;   // whatever is happening now, it is not undoing that erase
     key = key || slideKey();
+    pushUndo(key);
+    redos[key] = [];
+  }
+
+  function pushUndo(key) {
     var stack = undos[key] = undos[key] || [];
     stack.push(JSON.stringify(ink[key] || []));
     if (stack.length > UNDO_DEPTH) stack.shift();
-    redos[key] = [];
   }
 
   // Undo and redo are the same move in opposite directions.
@@ -629,9 +557,11 @@
     (to[key] = to[key] || []).push(JSON.stringify(ink[key] || []));
     ink[key] = JSON.parse(from[key].pop());
     render();
-    save();
-    sendAll();
+    saveAndSend();
   }
+
+  function undo() { step(undos, redos); }
+  function redo() { step(redos, undos); }
 
   // This slide, or with Shift the whole deck. A deck-wide clear asks first: it
   // is undoable, but only a slide at a time, so putting it all back is a walk
@@ -643,8 +573,7 @@
     if (all && !confirm('Clear the annotations on all ' + keys.length + ' annotated slides?')) return;
     keys.forEach(function (k) { snapshot(k); ink[k] = []; });
     render();
-    save();
-    sendAll();
+    saveAndSend();
   }
 
   function deletePage() {
@@ -669,33 +598,20 @@
       if (marked.indexOf(s) !== -1 || !touches(s, x, y)) return;
       if (!marked.length) snapshot();  // one undo entry per drag, not per stroke
       marked.push(s);
-      var el = nodes.get(s);
-      if (el) el.classList.add('ink-fading');
+      fade(s);
     });
   }
 
-  function read() {
-    try {
-      return AnnotationCodec.unpackInk(JSON.parse(localStorage.getItem(STORE)) || {});
-    } catch (e) {
-      return {};
-    }
-  }
-
-  // A lecture is not one page load: the deck gets reloaded mid-lecture, and a
-  // log that started again each time would miss exactly the misfires worth
-  // having. Nothing reads this back into `ink` -- it is only ever exported.
-  function readErased() {
-    try {
-      return AnnotationCodec.unpackInk(JSON.parse(localStorage.getItem(ERASED_STORE)) || {});
-    } catch (e) {
-      return {};
-    }
+  // The log of what was erased is read back because a lecture is not one page
+  // load: the deck gets reloaded mid-lecture, and a log that started again each
+  // time would miss exactly the misfires worth having. It is never put back
+  // into `ink` -- it is only ever exported.
+  function readInk(key) {
+    try { return AnnotationCodec.unpackInk(storedJson(key)); } catch (e) { return {}; }
   }
 
   function readWidths() {
-    var out = {}, saved;
-    try { saved = JSON.parse(localStorage.getItem(WIDTH_STORE)); } catch (e) { /* unreadable */ }
+    var out = {}, saved = storedJson(WIDTH_STORE);
     Object.keys(WIDTHS).forEach(function (t) {
       out[t] = saved && saved[t] > 0 ? clampWidth(t, saved[t]) : WIDTHS[t];
     });
@@ -707,27 +623,23 @@
   // window on the same device, and the projector is not to inherit its choice.
   // R still works there, for that window alone.
   function readRules() {
-    var saved;
     if (MUX === 'viewer') return false;
-    try { saved = localStorage.getItem(RULE_STORE); } catch (e) { return true; }
-    return saved === null ? true : saved === 'true';
+    var saved = stored(RULE_STORE);
+    return saved === null || saved === 'true';
   }
 
   function readRuleSpacing() {
-    var saved;
-    try { saved = parseFloat(localStorage.getItem(RULE_SPACING_STORE)); } catch (e) { /* blocked */ }
-    return isFinite(saved) ? Math.min(RULES.max, Math.max(RULES.min, saved)) : RULES.spacing;
+    var saved = parseFloat(stored(RULE_SPACING_STORE));
+    return isFinite(saved) ? clamp(saved, RULES.min, RULES.max) : RULES.spacing;
   }
 
   function readPressure() {
-    var saved;
-    try { saved = localStorage.getItem(PRESSURE_STORE); } catch (e) { /* blocked */ }
-    return saved === null || saved === undefined ? PRESSURE.enabledByDefault : saved === 'true';
+    var saved = stored(PRESSURE_STORE);
+    return saved === null ? PRESSURE.enabledByDefault : saved === 'true';
   }
 
   function readDelay() {
-    var saved;
-    try { saved = parseFloat(localStorage.getItem(DELAY_STORE)); } catch (e) { /* blocked */ }
+    var saved = parseFloat(stored(DELAY_STORE));
     return DELAYS.indexOf(saved) >= 0 ? saved : DELAY;
   }
 
@@ -735,23 +647,21 @@
   // not write it down, so it goes back to following whoever presents next.
   function stepDelay(longer) {
     var at = DELAYS.indexOf(playDelay);
-    playDelay = DELAYS[Math.min(DELAYS.length - 1, Math.max(0, at + (longer ? 1 : -1)))];
-    try { localStorage.setItem(DELAY_STORE, playDelay); } catch (e) { /* full or blocked */ }
+    playDelay = DELAYS[clamp(at + (longer ? 1 : -1), 0, DELAYS.length - 1)];
+    store(DELAY_STORE, playDelay);
     send({ a: 'delay', d: playDelay });
     sync();
   }
 
   function togglePressure() {
     pressureEnabled = !pressureEnabled;
-    try { localStorage.setItem(PRESSURE_STORE, pressureEnabled); } catch (e) { /* full or blocked */ }
+    store(PRESSURE_STORE, pressureEnabled);
     sync();
   }
 
   function toggleRules() {
     ruled = !ruled;
-    if (MUX !== 'viewer') {
-      try { localStorage.setItem(RULE_STORE, ruled); } catch (e) { /* full or blocked */ }
-    }
+    if (MUX !== 'viewer') store(RULE_STORE, ruled);
     renderOverview();
     sync();
   }
@@ -762,21 +672,16 @@
       .join(' ');
   }
 
-  function drawRules() {
-    rulesPath.setAttribute('d', rulePathData());
-  }
-
   function resizeRules(farther) {
-    ruleSpacing = Math.min(RULES.max, Math.max(RULES.min,
-      ruleSpacing + (farther ? RULES.step : -RULES.step)));
-    try { localStorage.setItem(RULE_SPACING_STORE, ruleSpacing); } catch (e) { /* full or blocked */ }
-    drawRules();
+    ruleSpacing = clamp(ruleSpacing + (farther ? RULES.step : -RULES.step), RULES.min, RULES.max);
+    store(RULE_SPACING_STORE, ruleSpacing);
+    rulesPath.setAttribute('d', rulePathData());
     renderOverview();
     sync();
   }
 
   function clampWidth(t, w) {
-    return Math.min(WIDTHS[t] * NIB.max, Math.max(WIDTHS[t] * NIB.min, w));
+    return clamp(w, WIDTHS[t] * NIB.min, WIDTHS[t] * NIB.max);
   }
 
   // One press of − or + changes the preset for the next stroke only. Finished
@@ -784,7 +689,7 @@
   function resize(up) {
     var w = widths[tool] * (up ? NIB.step : 1 / NIB.step);
     widths[tool] = clampWidth(tool, Math.round(w * 10) / 10);
-    try { localStorage.setItem(WIDTH_STORE, JSON.stringify(widths)); } catch (e) { /* full or blocked */ }
+    store(WIDTH_STORE, JSON.stringify(widths));
     sync();
   }
 
@@ -814,10 +719,22 @@
     }, 400);
   }
 
+  // How every edit ends that is not a stroke being drawn.
+  function saveAndSend() {
+    save();
+    sendAll();
+  }
+
   function kept() {
     var out = {};
     Object.keys(ink).forEach(function (k) { if (ink[k].length) out[k] = ink[k]; });
     return out;
+  }
+
+  // Whether a drag of any kind is in progress. A new kind has to be added here,
+  // and to finishGesture().
+  function gesturing() {
+    return !!(live || erasing || lasso || moving || resizing || textMoving || lasering);
   }
 
   function gestureState() {
@@ -924,8 +841,7 @@
       redos = {};
       clipboard = null;
       render();
-      save();
-      sendAll();
+      saveAndSend();
     };
     reader.readAsText(file);
   }
@@ -1070,6 +986,13 @@
     return mode === 'print' && ipad ? 'overlay' : mode;
   }
 
+  function printUrl() {
+    var url = new URL(location.href);
+    url.hash = '';
+    url.search = '?print-pdf&pdfMaxPagesPerSlide=1&ink=1';
+    return url.href;
+  }
+
   // The print view is a fresh load of the deck, out of sight in this window.
   // It is handed this window's ink, packed as it is for a viewer: a viewer has
   // none in storage to read back.
@@ -1077,12 +1000,9 @@
     var old = document.querySelector('iframe.ink-export');
     if (old) old.remove();
     window.__annotatePrint = { ink: AnnotationCodec.packInk(kept()) };
-    var url = new URL(location.href);
-    url.hash = '';
-    url.search = '?print-pdf&pdfMaxPagesPerSlide=1&ink=1';
     var frame = document.createElement('iframe');
     frame.className = 'ink-export';
-    frame.src = url.href;
+    frame.src = printUrl();
     document.body.appendChild(frame);
   }
 
@@ -1099,10 +1019,7 @@
   // same localStorage origin, so the print window can lay the current ink and
   // ruled-guide preference over the pages without uploading either anywhere.
   function printPdf() {
-    var url = new URL(location.href);
-    url.hash = '';
-    url.search = '?print-pdf&pdfMaxPagesPerSlide=1&ink=1';
-    window.open(url.href, '_blank');
+    window.open(printUrl(), '_blank');
   }
 
   // The print view is built asynchronously after Reveal becomes ready. Wait
@@ -1112,7 +1029,6 @@
     var size = pageSize();
     W = size[0];
     H = size[1];
-    view = [-OVERSCAN * W, -OVERSCAN * H, (1 + 2 * OVERSCAN) * W, (1 + 2 * OVERSCAN) * H];
     // An export is the deck as it was shown, which is without the guides.
     var handed = handedInk();
     if (handed) { ink = handed; ruled = false; }
@@ -1139,8 +1055,8 @@
     }
   }
 
-  // Place rules against the exact slide-sized rectangle, then overscanned ink
-  // above them. Explicit section IDs survive Reveal's print DOM reshuffle, so
+  // Place rules against the exact slide-sized rectangle, then the ink above
+  // them. Explicit section IDs survive Reveal's print DOM reshuffle, so
   // authored, uncounted and replacement slides all retrieve their own ink;
   // fragment animation states intentionally retain their containing slide ID.
   function layPrintPage(page) {
@@ -1151,50 +1067,23 @@
     var sr = slide.getBoundingClientRect();
     // Ink on a stage is in the coordinates of the authored page, not of the
     // slide inside it. Where the deck prints that whole page, the ink covers it.
-    var whole = !!document.querySelector('[data-deck-stage]') &&
+    var whole = !!deckStage() &&
       Math.abs(pr.width / pr.height / (W / H) - 1) < 0.01;
     var scale = ((whole ? pr.width : sr.width) / W) || 1;
     var left = whole ? 0 : (pr.width - W * scale) / 2;
     var top = whole ? 0 : (pr.height - H * scale) / 2;
     page.style.position = 'relative';
 
-    if (ruled) {
-      var rules = document.createElementNS(SVG_NS, 'svg');
-      rules.setAttribute('class', 'ink-print ink-print-rules');
-      rules.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-      rules.style.cssText = 'position:absolute;left:' + left + 'px;top:' + top + 'px' +
+    function layer(className) {
+      var el = page.appendChild(pageSvg('ink-print ' + className));
+      el.style.cssText = 'position:absolute;left:' + left + 'px;top:' + top + 'px' +
         ';width:' + (W * scale) + 'px;height:' + (H * scale) + 'px';
-      var rulePath = document.createElementNS(SVG_NS, 'path');
-      rulePath.setAttribute('d', rulePathData());
-      rules.appendChild(rulePath);
-      page.appendChild(rules);
+      return el;
     }
-
-    ['highlighter', 'pen'].forEach(function (t) {
-      var drawn = list.filter(function (stroke) { return stroke.t === t; });
-      if (!drawn.length) return;
-      var layer = document.createElementNS(SVG_NS, 'svg');
-      layer.setAttribute('class', 'ink-print ink-' + t);
-      layer.setAttribute('viewBox', view.join(' '));
-      layer.style.cssText = 'position:absolute' +
-        ';left:' + (left - OVERSCAN * W * scale) + 'px' +
-        ';top:' + (top - OVERSCAN * H * scale) + 'px' +
-        ';width:' + (view[2] * scale) + 'px;height:' + (view[3] * scale) + 'px';
-      drawn.forEach(function (stroke) { layer.appendChild(pathFor(stroke)); });
-      page.appendChild(layer);
+    if (ruled) layer('ink-print-rules').appendChild(svg('path', { d: rulePathData() }));
+    layInk(list, function (t) { return layer('ink-' + t); }, function (annotation) {
+      return elementFor(annotation);
     });
-    var text = list.filter(isText);
-    if (text.length) {
-      var textLayer = document.createElementNS(SVG_NS, 'svg');
-      textLayer.setAttribute('class', 'ink-print ink-text');
-      textLayer.setAttribute('viewBox', view.join(' '));
-      textLayer.style.cssText = 'position:absolute' +
-        ';left:' + (left - OVERSCAN * W * scale) + 'px' +
-        ';top:' + (top - OVERSCAN * H * scale) + 'px' +
-        ';width:' + (view[2] * scale) + 'px;height:' + (view[3] * scale) + 'px';
-      text.forEach(function (annotation) { textLayer.appendChild(textFor(annotation)); });
-      page.appendChild(textLayer);
-    }
     return list.length > 0;
   }
 
@@ -1294,8 +1183,7 @@
       (ink[session.key] = ink[session.key] || []).push(session.draft);
     }
     render();
-    save();
-    sendAll();
+    saveAndSend();
   }
 
   function editText(point) {
@@ -1455,8 +1343,7 @@
       msg.m.forEach(function (i) {
         if (!here[i]) return;
         fading.add(here[i]);
-        var el = nodes.get(here[i]);
-        if (el) el.classList.add('ink-fading');
+        fade(here[i]);
       });
       var scribbling = incoming[msg.i];
       if (scribbling) {
@@ -1584,23 +1471,15 @@
     for (var i = 0, from = 0; i <= shown.length; i++) {
       if (i === from || (i < shown.length && !shown[i][3])) continue;
       var size = shown[from][4] / 2, c = shown[from][5];
-      var pts = getStroke(shown.slice(from, i).map(function (b) {
+      var d = outlinePath(getStroke(shown.slice(from, i).map(function (b) {
         return [b[0], b[1], 1 - (t - b[2]) / LASER.fade];
-      }), { size: size, thinning: 1, smoothing: 0.5, streamline: 0.3, simulatePressure: false, last: true });
+      }), { size: size, thinning: 1, smoothing: 0.5, streamline: 0.3, simulatePressure: false, last: true }));
       from = i;
-      if (!pts.length) continue;
-      var d = ['M', round(pts[0][0]), round(pts[0][1]), 'Q'];
-      for (var k = 0; k < pts.length; k++) {
-        var p = pts[k], q = pts[(k + 1) % pts.length];
-        d.push(round(p[0]), round(p[1]), round((p[0] + q[0]) / 2), round((p[1] + q[1]) / 2));
-      }
-      d.push('Z');
-      sweeps.push([d.join(' '), c]);
+      if (d) sweeps.push([d, c]);
     }
     while (laserLayer.childNodes.length > sweeps.length) laserLayer.removeChild(laserLayer.lastChild);
     sweeps.forEach(function (sweep, n) {
-      var el = laserLayer.childNodes[n] ||
-        laserLayer.appendChild(document.createElementNS(SVG_NS, 'path'));
+      var el = laserLayer.childNodes[n] || laserLayer.appendChild(svg('path', {}));
       el.setAttribute('d', sweep[0]);
       el.style.color = sweep[1];
     });
@@ -1611,9 +1490,7 @@
 
   // Map a pointer event through Reveal's rendered slide rectangle. This stays
   // correct under slide scaling and zoom, while a point in the surrounding
-  // letterbox naturally maps outside [0, W] x [0, H]. Do not measure the
-  // overscanned SVG: WebKit historically reported its negative offset but not
-  // its expanded dimensions, producing coordinates three times too large.
+  // letterbox naturally maps outside [0, W] x [0, H].
   function at(e) {
     var point = AnnotationGeometry.pointFromRect(
       [e.clientX, e.clientY], slides.getBoundingClientRect(), W, H
@@ -1656,28 +1533,21 @@
 
   function showSelection() {
     selectionLayer.replaceChildren();
-    selectionBox = null;
     strokes().forEach(function (s) {
       var el = nodes.get(s);
       if (el) el.classList.toggle('ink-selected', selected.indexOf(s) !== -1);
     });
-    var box = selectedBounds();
+    var box = strokesBounds(selected);
     if (!box) return;
-    selectionBox = document.createElementNS(SVG_NS, 'rect');
-    selectionBox.setAttribute('x', box[0]);
-    selectionBox.setAttribute('y', box[1]);
-    selectionBox.setAttribute('width', Math.max(1, box[2] - box[0]));
-    selectionBox.setAttribute('height', Math.max(1, box[3] - box[1]));
-    selectionBox.setAttribute('class', 'ink-selection-box');
-    selectionLayer.appendChild(selectionBox);
+    selectionLayer.appendChild(svg('rect', {
+      x: box[0], y: box[1], class: 'ink-selection-box',
+      width: Math.max(1, box[2] - box[0]), height: Math.max(1, box[3] - box[1])
+    }));
     [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]]
       .forEach(function (corner) {
-        var handle = document.createElementNS(SVG_NS, 'circle');
-        handle.setAttribute('cx', corner[0]);
-        handle.setAttribute('cy', corner[1]);
-        handle.setAttribute('r', RESIZE_HANDLE);
-        handle.setAttribute('class', 'ink-resize-handle');
-        selectionLayer.appendChild(handle);
+        selectionLayer.appendChild(svg('circle', {
+          cx: corner[0], cy: corner[1], r: RESIZE_HANDLE, class: 'ink-resize-handle'
+        }));
       });
   }
 
@@ -1710,9 +1580,7 @@
     var offset = (previous + (key === clipboard.source ? 1 : 0)) * 18;
     var dx = offset, dy = offset;
     if (options && isFinite(options.top)) {
-      var box = AnnotationGeometry.pointsBounds(clipboard.strokes.reduce(function (all, stroke) {
-        return all.concat(stroke.p);
-      }, []));
+      var box = strokesBounds(clipboard.strokes);
       dx = 0;
       dy = box ? options.top - box[1] : 0;
     }
@@ -1726,8 +1594,7 @@
     selected = copies;
     showSelection();
     sync();
-    save();
-    sendAll();
+    saveAndSend();
   }
 
   function nextSlide(create) {
@@ -1766,8 +1633,7 @@
       return gone.indexOf(stroke) === -1;
     });
     render();
-    save();
-    sendAll();
+    saveAndSend();
   }
 
   // The modifier reveal's zoom plugin magnifies on (ctrl on Linux, otherwise
@@ -1838,12 +1704,11 @@
   function ours(e) {
     if (!tool) return false;
     // Mid-stroke everything is ours, wherever the tip has wandered to.
-    if (live || erasing || lasso || moving || resizing || textMoving || lasering || touching !== null) return true;
+    if (gesturing() || touching !== null) return true;
     var t = e.target;
     if (!t) return false;
     // The letterbox is the browser's: an iPad swipe there goes back a page.
-    var stage = document.querySelector('[data-deck-stage]') || Reveal.getRevealElement();
-    if (t.nodeType === 1 && !stage.contains(t)) return false;
+    if (t.nodeType === 1 && !deckFrame().contains(t)) return false;
     // Chrome that stacks above the surface, and any control the surface has cut
     // a hole over, reach us as themselves.
     if (t !== surface && reachable(t)) return false;
@@ -1921,7 +1786,7 @@
       return;
     }
     if (tool === 'select') {
-      var box = selectedBounds();
+      var box = strokesBounds(selected);
       var handle = selected.length && AnnotationGeometry.resizeHandle(p, box, RESIZE_HANDLE);
       if (handle) {
         snapshot();
@@ -1931,23 +1796,14 @@
             handle.point[1] === box[1] ? box[3] : box[1]
           ],
           corner: handle.point,
-          originals: selected.map(function (s) {
-            return s.p.map(function (q) { return q.slice(); });
-          }),
-          widths: selected.map(function (s) { return s.w; }),
-          fonts: selected.map(function (s) { return s.f; })
+          originals: AnnotationModel.cloneStrokes(selected)
         };
       } else if (selected.length && AnnotationGeometry.insideBounds(p, box, ERASER)) {
         snapshot();
-        moving = {
-          start: p,
-          originals: selected.map(function (s) { return s.p.map(function (q) { return q.slice(); }); })
-        };
+        moving = { start: p, originals: AnnotationModel.cloneStrokes(selected) };
       } else {
         clearSelection();
-        var el = document.createElementNS(SVG_NS, 'path');
-        el.setAttribute('class', 'ink-lasso');
-        selectionLayer.appendChild(el);
+        var el = selectionLayer.appendChild(svg('path', { class: 'ink-lasso' }));
         lasso = { p: [p], el: el };
       }
       sync();
@@ -1956,7 +1812,7 @@
     if (tool === 'eraser') { erasing = true; marked = []; erase(p[0], p[1]); sync(); return; }
     if (tool === 'laser') { lasering = true; beamLaser(e); return; }
     snapshot();
-    var stroke = { t: tool, c: inkColour(), w: widths[tool], s: !stylus, p: [p] };
+    var stroke = { t: tool, c: inkColour(tool), w: widths[tool], s: !stylus, p: [p] };
     (ink[slideKey()] = ink[slideKey()] || []).push(stroke);
     var trail = new Trail(stroke, layers[tool]);
     live = { stroke: stroke, trail: trail, id: ++strokeId, t0: now() };
@@ -1990,10 +1846,9 @@
   }
 
   function move(e) {
-    if ((live || erasing || lasso || moving || resizing || textMoving || lasering) &&
-        !AnnotationModel.ownsPointer(activePointer, e.pointerId)) return;
+    if (gesturing() && !AnnotationModel.ownsPointer(activePointer, e.pointerId)) return;
     hover(e);
-    if (!live && !erasing && !lasso && !moving && !resizing && !textMoving && !lasering) return;
+    if (!gesturing()) return;
     // Reveal navigates on a pointer drag as well as on a touch swipe, and it
     // reads every move, not just the ones that follow a pointerdown it saw. A
     // stroke is not a swipe, so the moves that make it up stop here.
@@ -2024,7 +1879,7 @@
     if (moving) {
       var here = at(e), dx = here[0] - moving.start[0], dy = here[1] - moving.start[1];
       selected.forEach(function (s, i) {
-        s.p = AnnotationGeometry.translatePoints(moving.originals[i], dx, dy);
+        s.p = AnnotationGeometry.translatePoints(moving.originals[i].p, dx, dy);
         if (!isText(s)) thinned.delete(s);
         updateElement(s);
       });
@@ -2036,10 +1891,13 @@
       var scale = AnnotationGeometry.uniformScale(
         resizing.anchor, resizing.corner, dragged, 0.1);
       selected.forEach(function (s, i) {
-        s.p = AnnotationGeometry.scalePoints(resizing.originals[i], resizing.anchor, scale);
-        if (isText(s)) s.f = resizing.fonts[i] * scale;
-        else s.w = resizing.widths[i] * scale;
-        if (!isText(s)) thinned.delete(s);
+        var original = resizing.originals[i];
+        s.p = AnnotationGeometry.scalePoints(original.p, resizing.anchor, scale);
+        if (isText(s)) s.f = original.f * scale;
+        else {
+          s.w = original.w * scale;
+          thinned.delete(s);
+        }
         updateElement(s);
       });
       showSelection();
@@ -2133,7 +1991,7 @@
     // capture on, so it comes straight back here. Untagged, each forward
     // forwards itself again until the browser's dispatch depth runs out.
     if (e.inkForwarded || !tool || e.pointerType !== 'touch' || !pen) return;
-    if (live || erasing || lasso || moving || resizing || textMoving || lasering) return;
+    if (gesturing()) return;
     var target = Reveal.getRevealElement();
     if (!target || target.contains(surface)) return;
     var copy = new PointerEvent(e.type, {
@@ -2170,7 +2028,6 @@
 
   function finishGesture() {
     activePointer = null;
-    var drawn = live || erasing || lasso || moving || resizing || textMoving;
     unhover();  // a lifted pen leaves no cursor behind; a mouse moves on
     lasering = false;
     if (lasso) {
@@ -2180,20 +2037,15 @@
       lasso = null;
       showSelection();
       sync();
-    } else if (moving) {
+    } else if (moving || resizing) {
       moving = null;
-      showSelection();
-      save();
-      sendAll();
-    } else if (resizing) {
       resizing = null;
       showSelection();
-      save();
-      sendAll();
+      saveAndSend();
     } else if (textMoving) {
       var textSession = textMoving;
       textMoving = null;
-      if (textSession.moved) { save(); sendAll(); }
+      if (textSession.moved) saveAndSend();
       else editText(textSession.start);
       sync();
     } else if (erasing) {
@@ -2215,8 +2067,7 @@
 
   function up(e) {
     if (!AnnotationModel.ownsPointer(activePointer, e.pointerId)) return;
-    var drawn = live || erasing || lasso || moving || resizing || textMoving || lasering;
-    if (drawn) e.stopPropagation();
+    if (gesturing()) e.stopPropagation();
     finishGesture();
   }
 
@@ -2237,8 +2088,7 @@
       if (marked.indexOf(s) !== -1) return;
       marked.push(s);
       fresh.push(strokes().indexOf(s));
-      var el = nodes.get(s);
-      if (el) el.classList.add('ink-fading');
+      fade(s);
     });
     if (!marked.length) return;
     // A viewer is drawing the same stroke from the same points, in the same
@@ -2256,10 +2106,13 @@
   // reversal count looks only at the stroke being drawn, so ordinary
   // handwriting — every letter, every symbol — stops there.
   function scribbleTargets(stroke) {
-    var p = simplify(stroke.p, SCRIBBLE.tolerance);
-    if (p.length < 3 || reversals(p) < SCRIBBLE.reversals) return [];
-    if (progress(p) > SCRIBBLE.progress) return [];
-    var box = bounds(p), u = axis(p);
+    var geometry = AnnotationGeometry;
+    var p = geometry.simplify(stroke.p, SCRIBBLE.tolerance);
+    if (p.length < 3 || geometry.reversals(p, SCRIBBLE.travel) < SCRIBBLE.reversals) return [];
+    if (geometry.progress(p) > SCRIBBLE.progress) return [];
+    // Padded, so that a perfectly straight stroke — a fraction bar, an axis —
+    // has an area to overlap with and can still be scribbled out.
+    var box = geometry.paddedBounds(p, SCRIBBLE.slack), u = geometry.longAxis(p);
     // Filling in an arrowhead or a point on a plot is a small scribble.
     var d = SCRIBBLE.slack * 2;
     if (Math.hypot(box[2] - box[0] - d, box[3] - box[1] - d) < SCRIBBLE.size) return [];
@@ -2267,15 +2120,15 @@
       // Only ink of the same colour drawn with the same tool: highlighting over
       // pen ink, or annotating a diagram in a second colour, is not erasing it.
       if (s === stroke || s.t !== stroke.t || s.c !== stroke.c) return false;
-      if (overlap(box, bounds(s.p)) < SCRIBBLE.overlap) return false;
+      if (geometry.overlap(box, geometry.paddedBounds(s.p, SCRIBBLE.slack)) < SCRIBBLE.overlap) return false;
       // Going back and forth along a line thickens it: an underline gone over
       // again. Erasing one scribbles across it.
-      var v = axis(thin(s));
+      var v = geometry.longAxis(thin(s));
       if (v[2] >= SCRIBBLE.elongated &&
           Math.abs(u[0] * v[0] + u[1] * v[1]) > Math.cos(SCRIBBLE.aligned * Math.PI / 180)) return false;
       // Counted against this stroke alone. A stroke that crosses ten strokes
       // once each has scribbled over none of them.
-      return crossings(p, thin(s), SCRIBBLE.crossings) >= SCRIBBLE.crossings;
+      return geometry.crossings(p, thin(s), SCRIBBLE.crossings) >= SCRIBBLE.crossings;
     });
   }
 
@@ -2292,11 +2145,7 @@
   function rub() {
     var key = slideKey(), here = strokes();
     var gone = live ? marked.concat([live.stroke]) : marked;
-    if (live) {
-      var stack = undos[key] = undos[key] || [];
-      stack.push(JSON.stringify(here));
-      if (stack.length > UNDO_DEPTH) stack.shift();
-    }
+    if (live) pushUndo(key);
     // A viewer holds the same strokes in the same order, so what goes can be
     // named by position rather than by restating the deck -- the same way the
     // scribble's `mark` names what it is about to take. The scribble stroke
@@ -2330,7 +2179,6 @@
   /* ---------------------------------- UI --------------------------------- */
 
   var ICONS = {
-    close: '<path d="M6 6l12 12M18 6L6 18"/>',
     pen: '<path d="M4 20l3.6-1L19.3 7.3a1.8 1.8 0 0 0 0-2.5l-1.1-1.1a1.8 1.8 0 0 0-2.5 0L4 15.4z"/><path d="M14.9 5.6l2.6 2.6"/>',
     text: '<path d="M5 5h14M12 5v14M8 19h8"/>',
     highlighter: '<path d="M7.7 3.2h8.6v7.4H7.7z"/>' +
@@ -2356,7 +2204,6 @@
     pdf: '<path d="M13 3.5H7.5A1.5 1.5 0 0 0 6 5v14a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 18 19V8.5z"/><path d="M13 3.5V8.5h5"/><path d="M9 16.5v-4h1.6a1.2 1.2 0 0 1 0 2.4H9"/><path d="M13.5 12.5h2"/>',
     download: '<path d="M12 4v11"/><path d="M8 11.5l4 4 4-4"/><path d="M4.5 19.5h15"/>',
     upload: '<path d="M12 15.5v-11"/><path d="M8 8.5l4-4 4 4"/><path d="M4.5 19.5h15"/>',
-    print: '<path d="M7.5 9.5V4.5h9v5"/><path d="M7.5 17.5H5.5A1.5 1.5 0 0 1 4 16v-5A1.5 1.5 0 0 1 5.5 9.5h13A1.5 1.5 0 0 1 20 11v5a1.5 1.5 0 0 1-1.5 1.5h-2"/><path d="M7.5 14h9v5.5h-9z"/>',
     more: '<circle cx="6" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1" fill="currentColor" stroke="none"/>'
   };
 
@@ -2375,6 +2222,32 @@
     return '<button class="ink-option" ' + attr + '="' + name + '" title="' + (title || label) + '">' +
       icon(name) + '<span>' + label + '</span></button>';
   }
+
+  // What each `data-act` button on the panel does; the panel is synced after.
+  var ACTIONS = {
+    thinner: function () { resize(false); },
+    thicker: function () { resize(true); },
+    undo: undo,
+    redo: redo,
+    continue: continueSelection,
+    copy: copySelection,
+    paste: function () { pasteSelection(); },
+    delete: deleteSelection,
+    clear: function (e) { clear(e.shiftKey); },
+    'clear-deck': function () { clear(true); },
+    'delete-page': deletePage,
+    rules: toggleRules,
+    'rules-closer': function () { resizeRules(false); },
+    'rules-farther': function () { resizeRules(true); },
+    'delay-less': function () { stepDelay(false); },
+    'delay-more': function () { stepDelay(true); },
+    laser: toggleLaser,
+    pressure: togglePressure,
+    more: function () { moreOpen = !moreOpen; },
+    pdf: downloadPdf,
+    download: download,
+    upload: function () { picker.click(); }
+  };
 
   function cycleColour(direction) {
     colour = AnnotationModel.cycleValue(COLOURS.map(function (c) { return c[1]; }), colour, direction);
@@ -2403,8 +2276,6 @@
     sync();
   }
 
-  // The colour this tool draws in: the swatch's own, except that the first one
-  // is a highlighter's yellow while the highlighter is out.
   // The buttons in the bottom-left corner. A deck with slide-stage's
   // `stage-chrome: auto-hide` shows them only while the mouse moves; C takes
   // them away outright when the corner is in the way, and puts them back.
@@ -2414,21 +2285,19 @@
     document.documentElement.classList.toggle('ink-chrome-off', !on);
   }
 
-  function inkColour() {
-    return tool === 'highlighter' && colour === BLACK[1] ? HIGHLIGHT : colour;
+  // The colour a tool draws in: the swatch's own, except that black is a
+  // highlighter's yellow.
+  function inkColour(name) {
+    return name === 'highlighter' && colour === BLACK[1] ? HIGHLIGHT : colour;
   }
 
   // What the ring around a tool is coloured: what that tool would put on the
-  // slide if you picked it up now. The pen and highlighter follow the chosen
-  // swatch -- the highlighter turning yellow on black, as its own swatch does
-  // -- and the eraser wears its rubber. A lasso and a text box lay down no
-  // ink, so they fall back to the neutral in the stylesheet.
+  // slide if you picked it up now. The eraser wears its rubber. A lasso and a
+  // text box lay down no ink, so they fall back to the neutral in the
+  // stylesheet.
   function ringColour(name) {
-    if (name === 'pen') return colour;
-    if (name === 'highlighter') return colour === BLACK[1] ? HIGHLIGHT : colour;
     if (name === 'eraser') return RUBBER;
-    if (name === 'laser') return colour;
-    return null;
+    return TOOLS[name] || name === 'laser' ? inkColour(name) : null;
   }
 
   // Redraw the current slide's ink from scratch. The lists are short (a slide
@@ -2456,7 +2325,7 @@
   // Where the authored page goes while overview is open. A stage publishes the
   // card it maps the page onto; without one the section *is* the page.
   function overviewBox() {
-    var stage = document.querySelector('[data-deck-stage]');
+    var stage = deckStage();
     if (!stage) return { left: '0', top: '0', width: '100%', height: '100%' };
     var css = getComputedStyle(stage);
     var edges = ['left', 'top', 'width', 'height'].map(function (edge) {
@@ -2476,10 +2345,8 @@
   // pushed up out of its card and the ink landed nowhere near the page it was
   // drawn on. An inline style is the one thing a stylesheet cannot take back.
   function overviewLayer(slide, className) {
-    var el = document.createElementNS(SVG_NS, 'svg');
+    var el = pageSvg('ink-overview-layer ' + className);
     var box = overviewBox();
-    el.setAttribute('class', 'ink-overview-layer ' + className);
-    el.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     el.setAttribute('aria-hidden', 'true');
     el.style.cssText = 'position:absolute;zoom:1;left:' + box.left + ';top:' + box.top +
       ';width:' + box.width + ';height:' + box.height;
@@ -2499,7 +2366,7 @@
 
   function preview(stroke) {
     var p = overviewPoints.get(stroke);
-    if (!p) overviewPoints.set(stroke, p = simplify(stroke.p, W / PREVIEW_TOLERANCE));
+    if (!p) overviewPoints.set(stroke, p = AnnotationGeometry.simplify(stroke.p, W / PREVIEW_TOLERANCE));
     return { t: stroke.t, c: stroke.c, w: stroke.w, s: stroke.s, p: p };
   }
 
@@ -2509,22 +2376,11 @@
     Reveal.getSlides().forEach(function (slide) {
       var list = ink[slideKeyFor(slide)] || [];
       if (ruled) {
-        var guideLayer = overviewLayer(slide, 'ink-overview-rules');
-        var guidePath = document.createElementNS(SVG_NS, 'path');
-        guidePath.setAttribute('d', rulePathData());
-        guideLayer.appendChild(guidePath);
+        overviewLayer(slide, 'ink-overview-rules').appendChild(svg('path', { d: rulePathData() }));
       }
-      ['highlighter', 'pen'].forEach(function (t) {
-        var drawn = list.filter(function (stroke) { return stroke.t === t; });
-        if (!drawn.length) return;
-        var layer = overviewLayer(slide, 'ink-overview-' + t);
-        drawn.forEach(function (stroke) { layer.appendChild(pathFor(preview(stroke))); });
+      layInk(list, function (t) { return overviewLayer(slide, 'ink-overview-' + t); }, function (annotation) {
+        return elementFor(isText(annotation) ? annotation : preview(annotation));
       });
-      var text = list.filter(isText);
-      if (text.length) {
-        var textLayer = overviewLayer(slide, 'ink-overview-text');
-        text.forEach(function (annotation) { textLayer.appendChild(textFor(annotation)); });
-      }
     });
   }
 
@@ -2661,27 +2517,12 @@
   var folded = false;           // the rail is down to its grip and the tool in hand
 
   function readDock(start) {
-    var saved = null;
-    try { saved = JSON.parse(localStorage.getItem(DOCK_STORE)); } catch (e) { /* unreadable */ }
+    var saved = storedJson(DOCK_STORE);
     if (saved && isFinite(saved.x) && isFinite(saved.y)) {
       return { x: +saved.x, y: +saved.y, across: !!saved.across };
     }
     return DOCK_STARTS[start] || DOCK_STARTS.right;
   }
-
-  function saveDock() {
-    try { localStorage.setItem(DOCK_STORE, JSON.stringify(dock)); } catch (e) { /* full or blocked */ }
-  }
-
-  function readFolded() {
-    try { return localStorage.getItem(FOLD_STORE) === 'true'; } catch (e) { return false; }
-  }
-
-  function saveFolded() {
-    try { localStorage.setItem(FOLD_STORE, String(folded)); } catch (e) { /* full or blocked */ }
-  }
-
-  function clamp(v, lo, hi) { return hi < lo ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v)); }
 
   // Sizes are the stage's own, untransformed, which is what `left` and `top`
   // inside it are in. Nothing can be measured while the rail is hidden, so
@@ -2770,11 +2611,11 @@
       var tapped = e.type === 'pointerup' && !drag.moved;
       drag = null;
       panel.classList.remove('ink-dragging');
-      saveDock();
+      store(DOCK_STORE, JSON.stringify(dock));
       if (tapped) {
         folded = !folded;
         if (folded) moreOpen = false;
-        saveFolded();
+        store(FOLD_STORE, folded);
         sync();
       }
     }
@@ -2865,6 +2706,12 @@
   }
 
   function build() {
+    buildLayers();
+    listen();
+    buildPanel();
+  }
+
+  function buildLayers() {
     // One layer per tool: the highlighter's has to sit below the pen's so it can
     // multiply with the slide (see annotate.scss).
     //
@@ -2875,34 +2722,16 @@
     // slide to come. Nothing in reveal looks at the first child or at previous
     // siblings, and the layers' `z-index` puts them above the slide content
     // regardless of document order.
-    slides = document.querySelector('[data-deck-stage]') ||
-      document.querySelector('.reveal .slides');
-    guide = document.createElementNS(SVG_NS, 'svg');
-    guide.setAttribute('class', 'ink-guide');
-    guide.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-    rulesPath = document.createElementNS(SVG_NS, 'path');
-    drawRules();
-    guide.appendChild(rulesPath);
-    slides.insertBefore(guide, slides.firstChild);
-
-    laserLayer = document.createElementNS(SVG_NS, 'svg');
-    laserLayer.setAttribute('class', 'ink-laser');
-    laserLayer.setAttribute('viewBox', view.join(' '));
+    slides = deckStage() || document.querySelector('.reveal .slides');
+    function addLayer(className) {
+      return slides.insertBefore(pageSvg(className), slides.firstChild);
+    }
+    guide = addLayer('ink-guide');
+    rulesPath = guide.appendChild(svg('path', { d: rulePathData() }));
+    laserLayer = addLayer('ink-laser');
     laserLayer.style.color = LASER.colour;
-    slides.insertBefore(laserLayer, slides.firstChild);
-
-    selectionLayer = document.createElementNS(SVG_NS, 'svg');
-    selectionLayer.setAttribute('class', 'ink-selection-layer');
-    selectionLayer.setAttribute('viewBox', view.join(' '));
-    slides.insertBefore(selectionLayer, slides.firstChild);
-
-    ['highlighter', 'pen', 'text'].forEach(function (t) {
-      var el = document.createElementNS(SVG_NS, 'svg');
-      el.setAttribute('class', 'ink-layer ink-' + t);
-      el.setAttribute('viewBox', view.join(' '));
-      slides.insertBefore(el, slides.firstChild);
-      layers[t] = el;
-    });
+    selectionLayer = addLayer('ink-selection-layer');
+    KINDS.forEach(function (t) { layers[t] = addLayer('ink-layer ink-' + t); });
 
     // The layers paint; a plain box over the deck takes the input. It is a
     // <div> rather than the layers themselves because a touch has to land on
@@ -2915,9 +2744,10 @@
     // the whole deck anyway.
     surface = document.createElement('div');
     surface.className = 'ink-surface';
-    (document.querySelector('[data-deck-stage]') || Reveal.getRevealElement())
-      .appendChild(surface);
+    deckFrame().appendChild(surface);
+  }
 
+  function listen() {
     // Every listener hangs off the window, in the capture phase, rather than
     // off the surface: on an iPad the surface is never made the target of
     // anything. Logging the deck there showed a pencil's whole stream —
@@ -3000,7 +2830,9 @@
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (type) {
       window.addEventListener(type, function (e) { if (tool) e.preventDefault(); }, true);
     });
+  }
 
+  function buildPanel() {
     panel = document.createElement('div');
     panel.className = 'ink-panel';
     panel.innerHTML =
@@ -3095,7 +2927,7 @@
       toggle.addEventListener('click', function () { open(!tool); });
     }
 
-    var parent = document.querySelector('[data-deck-stage]') || Reveal.getRevealElement();
+    var parent = deckFrame();
     parent.appendChild(panel);
     dragPanel(panel.querySelector('.ink-grip'));
     // `touch-action: none` keeps the browser from scrolling with a finger that
@@ -3143,46 +2975,8 @@
         tool = b.dataset.tool;
         if (tool === 'select') moreOpen = false;
         trace('toolchange', e, true, tool);
-      } else if (b.dataset.act === 'close') {
-        return open(false);
-      } else if (b.dataset.act === 'thinner' || b.dataset.act === 'thicker') {
-        resize(b.dataset.act === 'thicker');
-      } else if (b.dataset.act === 'undo') {
-        step(undos, redos);
-      } else if (b.dataset.act === 'redo') {
-        step(redos, undos);
-      } else if (b.dataset.act === 'continue') {
-        continueSelection();
-      } else if (b.dataset.act === 'copy') {
-        copySelection();
-      } else if (b.dataset.act === 'paste') {
-        pasteSelection();
-      } else if (b.dataset.act === 'delete') {
-        deleteSelection();
-      } else if (b.dataset.act === 'clear') {
-        clear(e.shiftKey);
-      } else if (b.dataset.act === 'clear-deck') {
-        clear(true);
-      } else if (b.dataset.act === 'delete-page') {
-        deletePage();
-      } else if (b.dataset.act === 'rules') {
-        toggleRules();
-      } else if (b.dataset.act === 'rules-closer' || b.dataset.act === 'rules-farther') {
-        resizeRules(b.dataset.act === 'rules-farther');
-      } else if (b.dataset.act === 'delay-less' || b.dataset.act === 'delay-more') {
-        stepDelay(b.dataset.act === 'delay-more');
-      } else if (b.dataset.act === 'laser') {
-        toggleLaser();
-      } else if (b.dataset.act === 'pressure') {
-        togglePressure();
-      } else if (b.dataset.act === 'more') {
-        moreOpen = !moreOpen;
-      } else if (b.dataset.act === 'download') {
-        download();
-      } else if (b.dataset.act === 'pdf') {
-        downloadPdf();
-      } else if (b.dataset.act === 'upload') {
-        picker.click();
+      } else {
+        ACTIONS[b.dataset.act](e);
       }
       sync();
     });
@@ -3194,7 +2988,6 @@
     var size = pageSize();
     W = size[0];
     H = size[1];
-    view = [-OVERSCAN * W, -OVERSCAN * H, (1 + 2 * OVERSCAN) * W, (1 + 2 * OVERSCAN) * H];
     build();
     render();
     var opts = (Reveal.getConfig && Reveal.getConfig().annotate) || {};
@@ -3205,7 +2998,7 @@
     if (DELAYS.indexOf(opts.delay) >= 0) { DELAY = opts.delay; playDelay = readDelay(); }
     toolsOpen = opts.tools === 'open';
     dock = readDock(opts.dock);
-    folded = readFolded();
+    folded = stored(FOLD_STORE) === 'true';
     if (toolsOpen && !tool) open(true);
     showChrome(chrome);
 
@@ -3283,7 +3076,7 @@
         clearSelection();
         sync();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-        e.shiftKey ? step(redos, undos) : step(undos, redos);
+        e.shiftKey ? redo() : undo();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'c' && selected.length) {
         copySelection();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'v' && clipboard) {

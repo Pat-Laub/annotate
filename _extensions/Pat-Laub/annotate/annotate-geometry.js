@@ -99,6 +99,115 @@
     return Math.max(minimum || 0, scale);
   }
 
+  // Distance from (x, y) to the segment a–b: erasing tests segments, not just
+  // points, so a fast (and therefore sparsely sampled) stroke is still hit.
+  function segmentDistance(x, y, a, b) {
+    var dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
+    var t = len ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / len)) : 0;
+    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
+  }
+
+  // Ramer-Douglas-Peucker: drop the points that are not doing anything, so the
+  // scribble tests compare tens of segments rather than hundreds.
+  function simplify(p, tol) {
+    if (p.length < 3) return p;
+    var a = p[0], b = p[p.length - 1], far = 0, max = -1;
+    for (var i = 1; i < p.length - 1; i++) {
+      var d = segmentDistance(p[i][0], p[i][1], a, b);
+      if (d > max) { max = d; far = i; }
+    }
+    if (max <= tol) return [a, b];
+    return simplify(p.slice(0, far + 1), tol).slice(0, -1).concat(simplify(p.slice(far), tol));
+  }
+
+  /* -------------------------- telling a scribble ------------------------- */
+
+  function paddedBounds(points, padding) {
+    var box = pointsBounds(points);
+    return box && [box[0] - padding, box[1] - padding, box[2] + padding, box[3] + padding];
+  }
+
+  // Intersection area as a fraction of the smaller box: a cheap filter that
+  // costs nothing, ahead of the crossing count that actually decides.
+  function overlap(a, b) {
+    if (!a || !b) return 0;
+    var w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
+    var h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+    if (w <= 0 || h <= 0) return 0;
+    return w * h / Math.min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]));
+  }
+
+  // The direction of greatest variance: the first principal component, which
+  // for a 2x2 covariance matrix is one line of algebra rather than anything
+  // iterative. Third is the spread along it against the spread across it.
+  function longAxis(p) {
+    var mx = 0, my = 0, xx = 0, xy = 0, yy = 0, i;
+    for (i = 0; i < p.length; i++) { mx += p[i][0]; my += p[i][1]; }
+    mx /= p.length; my /= p.length;
+    for (i = 0; i < p.length; i++) {
+      var dx = p[i][0] - mx, dy = p[i][1] - my;
+      xx += dx * dx; xy += dx * dy; yy += dy * dy;
+    }
+    var a = 0.5 * Math.atan2(2 * xy, xx - yy);
+    var mid = (xx + yy) / 2, off = Math.hypot((xx - yy) / 2, xy);
+    return [Math.cos(a), Math.sin(a), Math.sqrt((mid + off) / Math.max(mid - off, 1e-9))];
+  }
+
+  // How many times a stroke doubles back along its own long axis. Measuring
+  // along that axis is what separates a scribble, which sweeps back over
+  // itself, from a wave, which keeps going however much it wiggles across it.
+  // `travel` is hysteresis: the stroke has to come back a real distance rather
+  // than jitter over a turning point.
+  function reversals(p, travel) {
+    var u = longAxis(p), n = 0, dir = 0, turn = null;
+    for (var i = 0; i < p.length; i++) {
+      var at = p[i][0] * u[0] + p[i][1] * u[1];
+      if (turn === null) { turn = at; continue; }
+      var d = at - turn;
+      if (!dir) {
+        if (Math.abs(d) >= travel) { dir = d > 0 ? 1 : -1; turn = at; }
+      } else if (d * dir > 0) {
+        turn = at;  // still going the same way; carry the turning point along
+      } else if (Math.abs(d) >= travel) {
+        n++; dir = -dir; turn = at;
+      }
+    }
+    return n;
+  }
+
+  // How far a stroke got, against how far it went to get there. A scribble
+  // sweeps back and forth over one spot and so scores near zero; a letter,
+  // however much it doubles back on its way, still ends up somewhere.
+  function progress(p) {
+    var path = 0;
+    for (var i = 1; i < p.length; i++) {
+      path += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+    }
+    if (!path) return 1;
+    return Math.hypot(p[p.length - 1][0] - p[0][0], p[p.length - 1][1] - p[0][1]) / path;
+  }
+
+  // Segment-segment crossings between two polylines, up to `limit` — the caller
+  // only asks whether there are at least that many, so stop counting there.
+  function crossings(a, b, limit) {
+    var n = 0;
+    for (var i = 1; i < a.length; i++) {
+      for (var j = 1; j < b.length; j++) {
+        if (crosses(a[i - 1], a[i], b[j - 1], b[j]) && ++n >= limit) return n;
+      }
+    }
+    return n;
+  }
+
+  function crosses(a, b, c, d) {
+    function side(p, q, r) {
+      return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    }
+    // Each segment must have the other's endpoints on opposite sides of it.
+    return (side(c, d, a) > 0) !== (side(c, d, b) > 0) &&
+      (side(a, b, c) > 0) !== (side(a, b, d) > 0);
+  }
+
   return {
     rulePositions: rulePositions,
     pointInPolygon: pointInPolygon,
@@ -109,6 +218,14 @@
     pointFromRect: pointFromRect,
     scalePoints: scalePoints,
     resizeHandle: resizeHandle,
-    uniformScale: uniformScale
+    uniformScale: uniformScale,
+    segmentDistance: segmentDistance,
+    simplify: simplify,
+    paddedBounds: paddedBounds,
+    overlap: overlap,
+    longAxis: longAxis,
+    reversals: reversals,
+    progress: progress,
+    crossings: crossings
   };
 });
