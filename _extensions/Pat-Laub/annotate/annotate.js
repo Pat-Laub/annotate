@@ -1055,6 +1055,14 @@
     }
   }
 
+  // Reveal's print view takes each section out of the deck, and its indices go
+  // with it, so every slide is marked with its key while it still has them.
+  function markKeys() {
+    document.querySelectorAll('.reveal .slides section').forEach(function (slide) {
+      slide.setAttribute('data-annotation-id', slideKeyFor(slide));
+    });
+  }
+
   // Place rules against the exact slide-sized rectangle, then the ink above
   // them. Explicit section IDs survive Reveal's print DOM reshuffle, so
   // authored, uncounted and replacement slides all retrieve their own ink;
@@ -3107,6 +3115,7 @@
     }
     return true;
   }
+  if (PRINT_INK) Reveal.on('ready', markKeys);
   if (!ready()) {
     var iv = setInterval(function () { if (ready()) clearInterval(iv); }, 50);
     setTimeout(function () { clearInterval(iv); }, 10000);
