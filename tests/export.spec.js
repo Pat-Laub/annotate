@@ -124,6 +124,47 @@ test('a print export prints the deck with its ink on it', async ({ page }) => {
   await expect(page.locator('iframe.ink-export'), 'the print view was left behind').toHaveCount(0);
 });
 
+// Reveal lays the print view out from the pages it finds when it loads, so the
+// grown ones have to be back by then.
+test('a print export prints every page of a grown pad', async ({ page }) => {
+  await stubPrint(page);
+  await openPad(page);
+  await usePrint(page);
+  await drawStroke(page);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => page.evaluate(() => Reveal.getIndices().h)).toBe(1);
+  await drawStroke(page);
+  await openMore(page);
+  await act(page, 'pdf').click();
+
+  await expect.poll(() => printed(page), { message: 'nothing was printed' }).toHaveLength(1);
+  const [view] = await printed(page);
+  expect(view.pages, 'a page is missing from the print').toBe(2);
+  expect(view.inked, 'a page was printed without its ink').toBe(2);
+});
+
+// The id has to be missing from the print view's own copy of the deck too.
+test('a print export carries the ink on a slide without an id', async ({ page }) => {
+  await stubPrint(page);
+  await page.route('**/no-pages.html*', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('id="fixed-two"', '') });
+  });
+  await page.goto('/docs/no-pages.html');
+  await page.locator('.ink-surface').waitFor();
+  await usePrint(page);
+  await page.evaluate(() => Reveal.slide(1));
+  expect(await page.evaluate(() => Reveal.getCurrentSlide().id)).toBe('');
+  await drawStroke(page);
+  await openMore(page);
+  await act(page, 'pdf').click();
+
+  await expect.poll(() => printed(page), { message: 'nothing was printed' }).toHaveLength(1);
+  const [view] = await printed(page);
+  expect(view.pages).toBe(2);
+  expect(view.inked, 'the print view had no ink').toBe(1);
+});
+
 // A viewer keeps no ink in storage, so the print view has to be handed it.
 test('a viewer prints the ink it was sent', async ({ page }) => {
   await stubPrint(page);
