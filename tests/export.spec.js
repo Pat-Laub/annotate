@@ -49,6 +49,42 @@ test('an export carries what was erased, and what took it', async ({ page }) => 
   expect(payload.scribble.crossings, 'the thresholds in force are not recorded').toBeDefined();
 });
 
+const exportPdf = async page => {
+  await openMore(page);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    act(page, 'pdf').click()
+  ]);
+  return require('fs').readFileSync(await download.path(), 'latin1');
+};
+// The pen's starting blue, as the encoder writes a fill colour.
+const BLUE_INK = '0.149 0.4078 0.7804 rg';
+
+// Nothing is published beside the fixture, so the overlay has nothing to write
+// on and the pages are drawn instead -- with what was written on them.
+test('an overlay export with no published PDF still carries the ink', async ({ page }) => {
+  await openPad(page);
+  await page.evaluate(() => {
+    Reveal.configure({ annotate: Object.assign({}, Reveal.getConfig().annotate, { pdf: 'overlay' }) });
+  });
+  await drawStroke(page);
+
+  expect(await exportPdf(page), 'the PDF has no ink in it').toContain(BLUE_INK);
+});
+
+// Pandoc gives a slide made with `---` no id, so its ink is kept by position.
+test('an export carries the ink on a slide without an id', async ({ page }) => {
+  await page.goto('/docs/no-pages.html');
+  await page.locator('.ink-surface').waitFor();
+  await page.evaluate(() => {
+    Reveal.slide(1);
+    Reveal.getCurrentSlide().removeAttribute('id');
+  });
+  await drawStroke(page);
+
+  expect(await exportPdf(page), 'the PDF has no ink in it').toContain(BLUE_INK);
+});
+
 // A deck set to `print` exports reveal's own print view of itself rather than
 // a file published beforehand. The dialog is the browser's, so the tests stand
 // in for it and note what the print view held when it was asked to print.

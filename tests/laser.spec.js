@@ -197,6 +197,27 @@ test('the laser tool turns a drawn stroke into a trail', async ({ page }) => {
   await expect(lit(page), 'the trail did not fade').toHaveCount(0, { timeout: 3000 });
 });
 
+// A drag belongs to the laser until it is let go, the way a stroke does.
+test('a laser drag keeps its trail over reveal\'s arrows', async ({ page }) => {
+  await open(page, '/docs/no-pages.html');
+  await page.click('[data-tool=laser]');
+  const box = await page.locator('.reveal .slides').boundingBox();
+  const arrow = await page.locator('.reveal .controls .navigate-right').boundingBox();
+  const x = arrow.x + arrow.width / 2, y = arrow.y + arrow.height / 2;
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(x, y, { steps: 5 });
+
+  await page.evaluate(() => {
+    window.swept = 0;
+    document.addEventListener('send', e => { if (e.content.a === 'laser') window.swept++; });
+  });
+  await page.mouse.move(x + 3, y + 3, { steps: 3 });
+  const swept = await page.evaluate(() => window.swept);
+  await page.mouse.up();
+  expect(swept, 'the trail stopped over the arrow').toBeGreaterThan(0);
+});
+
 // The laser draws in the swatch chosen on the rail, and the colour travels
 // with the trail so a viewer shows it the same; picking one keeps the laser.
 test('the laser draws in the chosen colour', async ({ page }) => {
