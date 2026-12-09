@@ -925,9 +925,9 @@
       clipboard = null;
       render();
       save();
+      sendAll();
     };
     reader.readAsText(file);
-    sendAll();
   }
 
   /* ---------------------------- ink in the PDF --------------------------- */
@@ -993,26 +993,47 @@
     });
   }
 
+  // The deck's pages drawn from nothing: guides, ink and text boxes.
+  function drawnPdf() {
+    var pages = printableSlides().map(function (slide) {
+      var list = ink[slideKeyFor(slide)] || [];
+      return {
+        strokes: list.filter(function (annotation) { return !isText(annotation); }).map(function (stroke) {
+          return { tool: stroke.t, colour: stroke.c, path: pathData(stroke) };
+        }),
+        text: list.filter(isText).map(function (annotation) {
+          var box = itemBox(annotation);
+          return {
+            x: box[0], y: box[1], fontSize: annotation.f,
+            lineHeight: annotation.f * TEXT.lineHeight,
+            padding: annotation.f * TEXT.padding,
+            colour: annotation.c, lines: textLines(annotation)
+          };
+        })
+      };
+    });
+    return AnnotationPdf.create({
+      width: W, height: H, pages: pages,
+      rules: ruled ? AnnotationGeometry.rulePositions(H, ruleSpacing, RULES.margin) : [],
+      ruleMargin: RULES.margin
+    });
+  }
+
   // Fetch the PDF published beside this deck and append the ink to it. If there
   // is none -- it has not been published yet, or this deck never publishes one
   // -- fall back to drawing the pages here rather than failing outright.
-  function overlayPublishedPdf(pages, wanted) {
-    var url = publishedPdfUrl(wanted.source);
+  function overlayPublishedPdf() {
+    var url = publishedPdfUrl(pdfOptions().source);
     var name = deckFileName();
     return fetch(url, { cache: 'no-store' }).then(function (response) {
       if (!response.ok) throw new Error('No published PDF at ' + url + ' (' + response.status + ').');
       return response.arrayBuffer();
     }).then(function (buffer) {
-      var out = AnnotationPdf.overlay(new Uint8Array(buffer), pages, { width: W, height: H });
+      var out = AnnotationPdf.overlay(new Uint8Array(buffer), overlayPages(), { width: W, height: H });
       saveBlob(new Blob([out], { type: 'application/pdf' }), name + '-annotated.pdf');
     }).catch(function (error) {
       console.warn('Overlaying the published PDF failed; drawing one instead.', error);
-      var data = AnnotationPdf.create({
-        width: W, height: H, pages: pages,
-        rules: ruled ? AnnotationGeometry.rulePositions(H, ruleSpacing, RULES.margin) : [],
-        ruleMargin: RULES.margin
-      });
-      saveBlob(new Blob([data], { type: 'application/pdf' }), name + '.pdf');
+      saveBlob(new Blob([drawnPdf()], { type: 'application/pdf' }), name + '.pdf');
     });
   }
 
@@ -1031,34 +1052,9 @@
     if (mode === 'print') return printFrame();
     if (!window.AnnotationPdf) return printPdf();
     try {
-      var pages = printableSlides().map(function (slide) {
-        var list = ink[AnnotationModel.slideKey(slide)] || [];
-        return {
-          strokes: list.filter(function (annotation) { return !isText(annotation); }).map(function (stroke) {
-            return { tool: stroke.t, colour: stroke.c, path: pathData(stroke) };
-          }),
-          text: list.filter(isText).map(function (annotation) {
-            var box = itemBox(annotation);
-            return {
-              x: box[0], y: box[1], fontSize: annotation.f,
-              lineHeight: annotation.f * TEXT.lineHeight,
-              padding: annotation.f * TEXT.padding,
-              colour: annotation.c, lines: textLines(annotation)
-            };
-          })
-        };
-      });
-      var wanted = pdfOptions();
-      if (mode === 'overlay') return overlayPublishedPdf(overlayPages(), wanted);
-      var data = AnnotationPdf.create({
-        width: W,
-        height: H,
-        pages: pages,
-        rules: ruled ? AnnotationGeometry.rulePositions(H, ruleSpacing, RULES.margin) : [],
-        ruleMargin: RULES.margin
-      });
+      if (mode === 'overlay') return overlayPublishedPdf();
       var name = (document.title || 'Scribble').trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-') || 'Scribble';
-      saveBlob(new Blob([data], { type: 'application/pdf' }), name + '.pdf');
+      saveBlob(new Blob([drawnPdf()], { type: 'application/pdf' }), name + '.pdf');
     } catch (error) {
       console.error('Direct PDF download failed; opening the print view instead.', error);
       printPdf();
@@ -1842,7 +1838,7 @@
   function ours(e) {
     if (!tool) return false;
     // Mid-stroke everything is ours, wherever the tip has wandered to.
-    if (live || erasing || lasso || moving || resizing || textMoving || touching !== null) return true;
+    if (live || erasing || lasso || moving || resizing || textMoving || lasering || touching !== null) return true;
     var t = e.target;
     if (!t) return false;
     // The letterbox is the browser's: an iPad swipe there goes back a page.
