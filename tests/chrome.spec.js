@@ -98,7 +98,7 @@ test('C hides and shows the corner buttons', async ({ page }) => {
 // `stage-chrome: auto-hide`: out of sight until the mouse moves anywhere, and
 // gone again once it rests. C still takes the corner row away outright.
 test('a projected screen shows its controls while the mouse moves', async ({ page }) => {
-  await page.goto('/docs/projected.html?project');
+  await page.goto('projected.html?project');
   await page.locator('.ink-panel').waitFor({ state: 'attached' });
   const shown = sel => page.locator(sel).evaluate(el => {
     const s = getComputedStyle(el);

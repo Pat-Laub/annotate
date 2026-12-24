@@ -139,7 +139,7 @@ test('the lasso is drawn under the pointer that draws it', async ({ page }) => {
 // slide one. The page delete goes the other way: it only works where the pages
 // plugin is on, so a deck without it should not show the entry at all.
 async function openFixedDeck(page) {
-  await page.goto('/docs/no-pages.html');
+  await page.goto('no-pages.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await page.locator('.ink-surface').waitFor();
 }
@@ -253,7 +253,7 @@ test('ruled guides are on by default, at the middle of the spacing range', async
 // The guides are a writing aid for the person holding the pen. An audience
 // window is only watching, so it gets a clean page unless it asks for them.
 test('a projected viewer starts without the ruled guides', async ({ page }) => {
-  await page.goto('/docs/index.html?project');
+  await page.goto('index.html?project');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   const guide = page.locator('.ink-guide');
   await expect(guide).toHaveClass(/ink-rules-hidden/);

@@ -54,7 +54,7 @@ test('a page can be deleted once more than one exists', async ({ page }) => {
 // at its default, must not grow the deck. Without this the flag is only ever
 // exercised in the one state that suits this repo.
 test('a deck that has not opted in does not grow', async ({ page }) => {
-  await page.goto('/docs/no-pages.html');
+  await page.goto('no-pages.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await page.locator('.ink-surface').waitFor();
 

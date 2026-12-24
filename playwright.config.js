@@ -21,7 +21,8 @@ module.exports = defineConfig({
   retries: process.env.CI ? 2 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
-    baseURL: 'http://127.0.0.1:4174',
+    // `npm run test:q2` runs the same tests on the decks Quarto 2 rendered.
+    baseURL: `http://127.0.0.1:4174/${process.env.DECKS || 'docs'}/`,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },

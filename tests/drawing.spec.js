@@ -96,7 +96,7 @@ test('the tool panel and corner buttons are on screen', async ({ page }) => {
 // pencil has been used a finger is a page turn, not ink, and turning the page
 // that way has to keep working with a tool in hand.
 test('a finger swipe turns the page with a tool in hand', async ({ page }) => {
-  await page.goto('/docs/no-pages.html');
+  await page.goto('no-pages.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await page.locator('.ink-surface').waitFor();
   await tool(page, 'pen').click();
@@ -138,7 +138,7 @@ test('a finger swipe turns the page with a tool in hand', async ({ page }) => {
 // testing, so the stage itself is what lies there. That is the page, not a
 // control to stand aside for, and the swipe still has to reach reveal.
 test('a finger swipe over bare slide background turns the page', async ({ page }) => {
-  await page.goto('/docs/no-pages.html');
+  await page.goto('no-pages.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await page.locator('.ink-surface').waitFor();
   await tool(page, 'pen').click();
@@ -182,7 +182,7 @@ test('a finger swipe over bare slide background turns the page', async ({ page }
 //
 // It does not reproduce the iPad gesture itself, which no desktop browser has.
 test('a pencil downstroke refuses the browser its own gesture', async ({ page }) => {
-  await page.goto('/docs/no-pages.html');
+  await page.goto('no-pages.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await page.locator('.ink-surface').waitFor();
   await tool(page, 'pen').click();
@@ -267,7 +267,7 @@ async function penPointer(page, pointerId, from, to) {
 }
 
 test('a stylus contact that arrives only as touch events still draws', async ({ page }) => {
-  await page.goto('/docs/no-pages.html');
+  await page.goto('no-pages.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await page.locator('.ink-surface').waitFor();
   await tool(page, 'pen').click();
@@ -292,7 +292,7 @@ test('a stylus contact that arrives only as touch events still draws', async ({ 
 // with the same id, which is what WebKit does for every pencil stroke -- is
 // one stroke, not two.
 test('a stylus contact reported as pointer and touch events draws once', async ({ page }) => {
-  await page.goto('/docs/no-pages.html');
+  await page.goto('no-pages.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await page.locator('.ink-surface').waitFor();
   await tool(page, 'pen').click();
@@ -305,7 +305,7 @@ test('a stylus contact reported as pointer and touch events draws once', async (
 // The black letterbox around the stage is where an iPad swipe goes back a page;
 // refusing a touch there takes that away whenever the toolbar is open.
 test('a touch on the letterbox is left to the browser', async ({ page }) => {
-  await page.goto('/docs/no-pages.html');
+  await page.goto('no-pages.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await page.locator('.ink-surface').waitFor();
   await tool(page, 'pen').click();

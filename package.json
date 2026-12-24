@@ -3,9 +3,11 @@
   "private": true,
   "scripts": {
     "render": "quarto render",
+    "render:q2": "q2 render --output-dir build/q2",
     "test": "npm run test:unit && npm run test:browser",
     "test:unit": "node --test test/*.test.js",
     "test:browser": "playwright test",
+    "test:q2": "DECKS=build/q2 playwright test",
     "test:headed": "playwright test --headed",
     "test:ui": "playwright test --ui"
   },

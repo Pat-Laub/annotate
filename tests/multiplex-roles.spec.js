@@ -24,7 +24,7 @@ const listen = page => page.evaluate(() => {
 async function open(page, handed) {
   await inApp(page);
   if (handed) await page.addInitScript(given => { window.__multiplex = given; }, handed);
-  await page.goto('/docs/no-pages.html');
+  await page.goto('no-pages.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await listen(page);
 }
@@ -56,7 +56,7 @@ test('a plain deck drives the windows beside it', async ({ page }) => {
 // Two browser tabs of one deck are for looking at two slides, not for
 // presenting: the channel is the app's transport only.
 test('a plain browser tab does not drive the tabs beside it', async ({ page }) => {
-  await page.goto('/docs/no-pages.html');
+  await page.goto('no-pages.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await listen(page);
   await nextSlide(page);
@@ -87,7 +87,7 @@ test('a presenter drives the windows beside it', async ({ page }) => {
 // projector, where the channel carries everything already.
 test('a projected window with no credentials follows the channel without answering it', async ({ page }) => {
   await inApp(page);
-  await page.goto('/docs/no-pages.html?project');
+  await page.goto('no-pages.html?project');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
 
   await page.evaluate(() => new BroadcastChannel('reveal-multiplex').postMessage({
@@ -111,7 +111,7 @@ test('a projected window with no credentials follows the channel without answeri
 
 async function openProjected(page) {
   await inApp(page);
-  await page.goto('/docs/no-pages.html?project');
+  await page.goto('no-pages.html?project');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
 }
 
@@ -239,6 +239,24 @@ test('a slide change brings the faded chip back', async ({ page }) => {
   await expect(chip(page)).toBeVisible();
 });
 
+// The plugin comes after the deck in the page, and a browser can stop to start
+// the deck before it reads that far.
+test('the chip shows on a deck that was ready before the plugin', async ({ page }) => {
+  await page.route('**/no-pages.html?project', async route => {
+    const response = await route.fetch();
+    const body = (await response.text())
+      .replace(/<script>\s*Reveal\.registerPlugin\(/, '<script src="late.js"></script>$&');
+    await route.fulfill({ response, body });
+  });
+  await page.route('**/late.js', async route => {
+    await page.waitForFunction(() => document.querySelector('.reveal.ready'));
+    await route.fulfill({ contentType: 'text/javascript', body: '' });
+  });
+  await openProjected(page);
+  await page.keyboard.press('ArrowRight');
+  await expect(chip(page)).toBeVisible();
+});
+
 test('the chip still shows in full screen', async ({ page }) => {
   await openProjected(page);
   await page.keyboard.press('f');
@@ -263,7 +281,7 @@ test('a window that is following says nothing', async ({ page }) => {
 });
 
 test('a projected window shows the progress bar', async ({ page }) => {
-  await page.goto('/docs/no-pages.html?project');
+  await page.goto('no-pages.html?project');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await expect(page.locator('.reveal .progress')).toBeVisible();
 });

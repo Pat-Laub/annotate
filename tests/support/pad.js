@@ -2,7 +2,7 @@ const { expect } = require('@playwright/test');
 
 // The pad opens with the tools already in hand and one blank page.
 async function openPad(page) {
-  await page.goto('/docs/index.html');
+  await page.goto('index.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await page.locator('.ink-surface').waitFor();
   return page;

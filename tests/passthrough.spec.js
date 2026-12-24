@@ -29,7 +29,7 @@ async function tap(page, locator) {
 }
 
 async function openDeck(page, deck) {
-  await page.goto(`/docs/${deck}.html`);
+  await page.goto(`${deck}.html`);
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await page.locator('.ink-surface').waitFor();
 }

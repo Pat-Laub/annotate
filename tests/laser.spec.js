@@ -12,7 +12,7 @@ const listen = page => page.evaluate(() => {
   };
 });
 
-async function open(page, url = '/docs/no-pages.html') {
+async function open(page, url = 'no-pages.html') {
   await page.addInitScript(() => { window.__mpxBridgeInstalled = true; });
   await page.goto(url);
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
@@ -54,7 +54,7 @@ test('the laser is off until asked for, and goes off again', async ({ page }) =>
 });
 
 test('a window following the channel draws the laser it is sent', async ({ page }) => {
-  await open(page, '/docs/no-pages.html?project');
+  await open(page, 'no-pages.html?project');
   await page.evaluate(() => {
     new BroadcastChannel('reveal-multiplex').postMessage({
       state: Reveal.getState(), path: location.pathname,
@@ -163,7 +163,7 @@ test('a sweep whose first packet was late catches up', async ({ page }) => {
 // iPadOS delivers each Apple Pencil move twice, the same event with the same
 // timeStamp; drawn twice, the trail doubled back on itself into blotches.
 test('a pen move delivered twice is swept once', async ({ page }) => {
-  await open(page, '/docs/closed.html');
+  await open(page, 'closed.html');
   await listen(page);
   await page.keyboard.press('t');
   await page.evaluate(() => {
@@ -199,7 +199,7 @@ test('the laser tool turns a drawn stroke into a trail', async ({ page }) => {
 
 // A drag belongs to the laser until it is let go, the way a stroke does.
 test('a laser drag keeps its trail over reveal\'s arrows', async ({ page }) => {
-  await open(page, '/docs/no-pages.html');
+  await open(page, 'no-pages.html');
   await page.click('[data-tool=laser]');
   const box = await page.locator('.reveal .slides').boundingBox();
   const arrow = await page.locator('.reveal .controls .navigate-right').boundingBox();
@@ -240,7 +240,7 @@ test('the laser draws in the chosen colour', async ({ page }) => {
 });
 
 test('a viewer draws the laser in the colour it is sent', async ({ page }) => {
-  await open(page, '/docs/no-pages.html?project');
+  await open(page, 'no-pages.html?project');
   await deliver(page, [[400, 300, 0], [500, 320, 16]]);
   await page.evaluate(() => {
     const e = new CustomEvent('received');

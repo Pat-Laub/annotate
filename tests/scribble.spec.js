@@ -153,10 +153,10 @@ test('undo brings the scribble back as ink before undoing the erase', async ({ p
 
 // The export used to be the state the slides ended in, which is the one state
 // that cannot show a gesture misfiring: the stroke it took is gone from it.
-const readLog = page => page.evaluate(key => {
-  const raw = JSON.parse(localStorage.getItem(key) || '{}');
+const readLog = page => page.evaluate(() => {
+  const raw = JSON.parse(localStorage.getItem('reveal-ink-erased-v7:' + location.pathname) || '{}');
   return Object.values(raw).flat().map(s => s.x);
-}, 'reveal-ink-erased-v7:' + '/docs/index.html');
+});
 
 test('a scribble keeps what it took, and says it took it', async ({ page }) => {
   await openPad(page);

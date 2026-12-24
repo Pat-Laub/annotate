@@ -46,7 +46,7 @@ test('the rail starts standing up on the right, most of the stage tall', async (
 // the same rail as a landscape one rather than one three quarters of its height.
 test('a portrait page has a rail as long as a landscape page does', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1180 });
-  await page.goto('/docs/portrait.html');
+  await page.goto('portrait.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await expect(rail(page)).toBeVisible();
   const { rail: r, stage } = await boxes(page);
@@ -56,7 +56,7 @@ test('a portrait page has a rail as long as a landscape page does', async ({ pag
 });
 
 test('a deck can start the rail along the bottom', async ({ page }) => {
-  await page.goto('/docs/docked.html');
+  await page.goto('docked.html');
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await expect(rail(page)).toBeVisible();
   await expect(rail(page)).toHaveClass(/\bink-across\b/);

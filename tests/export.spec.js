@@ -74,7 +74,7 @@ test('an overlay export with no published PDF still carries the ink', async ({ p
 
 // Pandoc gives a slide made with `---` no id, so its ink is kept by position.
 test('an export carries the ink on a slide without an id', async ({ page }) => {
-  await page.goto('/docs/no-pages.html');
+  await page.goto('no-pages.html');
   await page.locator('.ink-surface').waitFor();
   await page.evaluate(() => {
     Reveal.slide(1);
@@ -150,7 +150,7 @@ test('a print export carries the ink on a slide without an id', async ({ page })
     const response = await route.fetch();
     await route.fulfill({ response, body: (await response.text()).replace('id="fixed-two"', '') });
   });
-  await page.goto('/docs/no-pages.html');
+  await page.goto('no-pages.html');
   await page.locator('.ink-surface').waitFor();
   await usePrint(page);
   await page.evaluate(() => Reveal.slide(1));
@@ -175,7 +175,7 @@ test('a viewer prints the ink it was sent', async ({ page }) => {
   await expect.poll(saved, { message: 'the stroke was not saved' }).toBeTruthy();
   const stored = await saved();
 
-  await page.goto('/docs/index.html?project');
+  await page.goto('index.html?project');
   await page.locator('.ink-panel').waitFor({ state: 'attached' });
   await page.evaluate(() => localStorage.clear());
   await usePrint(page);
@@ -239,7 +239,7 @@ test.describe('on an iPad', () => {
       document.addEventListener('annotate-export', e => { window.asked = e.detail.mode; });
     });
     await openMore(page);
-    const asked = page.waitForRequest(/\/docs\/index\.pdf/);
+    const asked = page.waitForRequest(/\/index\.pdf/);
     await act(page, 'pdf').click();
 
     await asked;
