@@ -7,11 +7,15 @@ the browser's localStorage.
 ```yaml
 format:
   slide-stage-revealjs:
-    revealjs-plugins: [annotate]
+    filters: [annotate]
     theme: [..., _extensions/Pat-Laub/annotate/annotate.scss]
 ```
 
-`annotate.scss` is a theme layer rather than a plugin stylesheet because it
+It works in Quarto 1 and Quarto 2: the filter writes the scripts and their
+options into the end of the page, rather than using `revealjs-plugins`, which
+Quarto 2 ignores.
+
+`annotate.scss` is a theme layer rather than a stylesheet because it
 needs the deck's own `$mainColor` and `$link-color`. Every size in it is in
 authored page units: the stage is scaled to the window as one rectangle, so a
 length meant for a browser-sized page comes out at a fraction of everything
@@ -19,11 +23,24 @@ beside it.
 
 ## Options
 
+These are the defaults:
+
 ```yaml
     annotate:
-      pages: false      # grow a blank page by navigating past the last slide
-      dock: right       # where the tool rail starts: right, left, top or bottom
+      tools: closed         # `open` puts the tools in hand from the start
+      pages: false          # grow a blank page by navigating past the last slide
+      dock: right           # where the tool rail starts: right, left, top or bottom
+      penWidth: 5           # starting nib width, in slide coordinates
+      laserWidth: 15        # width of the laser trail
+      delay: 20             # how long a viewer holds each packet before drawing it
+      pdf: generate         # how the annotated PDF is made (below)
+      pdfSource: "{deck}.pdf"
+    multiplex-relay:
+      server: null          # the relay that mirrors a presenter's slides and ink
 ```
+
+A nib width or delay the presenter has already stepped is remembered, and wins
+over these.
 
 Page growth is what a blank writing pad is for and exactly wrong in a lecture
 deck, so it is off unless a deck asks for it.
@@ -35,17 +52,31 @@ those than a side, and stands up again beside a side. Pushed at an edge it parks
 there. Where it was left is kept per deck in this browser, under
 `reveal-ink-dock:<deck path>`, and wins over `dock` from then on.
 
+`pdf: generate` draws the pages in the browser. `overlay` reads a PDF published
+beside the deck and writes the ink into it, keeping the deck's own typography;
+`{deck}` in `pdfSource` is the deck's path without its extension. `print` has the
+browser print reveal's print view of the deck with the ink laid over it, and is
+an overlay on an iPad, which prints to A4 regardless. Promises pushed onto
+`window.printPending` in the print view are waited for first. A cancelable
+`annotate-export` event on the document, with the mode in its detail, comes
+before any export.
+
+The relay is inert unless the browser has been given a role and token: without
+those it opens no socket and contacts no server. It is not under `multiplex`
+because Quarto reserves that key for its own plugin.
+
 ## Layout
 
 ```
 _extensions/Pat-Laub/annotate/
-    _extension.yml            the revealjs plugin and its defaults
+    annotate.lua              writes the scripts and their options into a deck
     annotate.js               the tools, the layers and persistence
     annotate-geometry.js      portable, DOM-free geometry
     annotate-model.js         portable pressure, thinning and stroke helpers
     annotate-codec.js         the packed storage format for saved ink
     annotate-pdf.js           dependency-free vector PDF encoder
     annotate-pages.js         grows and deletes blank pages (opt-in)
+    multiplex.js              mirrors the presenter's slides and ink elsewhere
     palm-rejection.js         keeps multi-contact palm touches out of reveal swipes
     perfect-freehand.min.js   vendored MIT stroke-shaping library
     annotate.scss             the ink layers, tool panel and corner buttons
@@ -116,6 +147,8 @@ npm install                      # first time
 npx playwright install chromium firefox webkit
 npm run render                   # quarto render, into docs/
 npm test
+npm run render:q2                # the same with Quarto 2, into build/q2/
+npm run test:q2
 ```
 
 Playwright's output goes to `build/test-results` (`scripts/buildpaths.js`;

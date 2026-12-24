@@ -3115,7 +3115,7 @@
     }
     return true;
   }
-  if (PRINT_INK) Reveal.on('ready', markKeys);
+  if (PRINT_INK) markKeys();
   if (!ready()) {
     var iv = setInterval(function () { if (ready()) clearInterval(iv); }, 50);
     setTimeout(function () { clearInterval(iv); }, 10000);

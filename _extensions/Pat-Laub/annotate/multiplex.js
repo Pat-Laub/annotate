@@ -161,7 +161,10 @@ window.RevealMultiplex = {
 		document.addEventListener( 'fullscreenchange', relayer );
 		document.addEventListener( 'webkitfullscreenchange', relayer );
 
-		deck.on( 'ready', scaleChip );
+		// The deck can be ready before this script is reached.
+		function whenReady( start ) { if ( deck.isReady() ) start(); else deck.on( 'ready', start ); }
+
+		whenReady( scaleChip );
 		window.addEventListener( 'resize', scaleChip );
 
 		// A projected screen is not to carry a permanent caption either: the
@@ -177,7 +180,7 @@ window.RevealMultiplex = {
 		document.addEventListener( 'pointerdown', wake, true );
 		deck.on( 'slidechanged', wake );
 
-		if ( role === 'audience' ) deck.on( 'ready', function () {
+		if ( role === 'audience' ) whenReady( function () {
 			deck.on( 'slidechanged', function () { if ( !applying ) detach(); } );
 		} );
 

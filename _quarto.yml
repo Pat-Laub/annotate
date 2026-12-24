@@ -30,7 +30,7 @@ format:
     transition: none
     slide-number: c/t
     preview-links: false
-    revealjs-plugins:
+    filters:
       - annotate
     annotate:
       # A blank pad is opened to write on.
