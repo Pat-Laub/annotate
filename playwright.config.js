@@ -1,4 +1,5 @@
 const { defineConfig, devices } = require('@playwright/test');
+const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { BUILD_ROOT } = require('./scripts/buildpaths.js');
@@ -8,6 +9,12 @@ const { BUILD_ROOT } = require('./scripts/buildpaths.js');
 const firefoxHome = path.join(BUILD_ROOT, 'firefox-home');
 fs.mkdirSync(firefoxHome, { recursive: true });
 const firefoxEnv = { ...process.env, CFFIXED_USER_HOME: firefoxHome };
+
+// While the display sleeps, macOS keeps every window buffer WebKit draws, until
+// it runs out and the window server crashes. Keep the display on until we exit.
+if (process.platform === 'darwin') {
+  spawn('caffeinate', ['-du', '-w', String(process.pid)], { stdio: 'ignore' }).unref();
+}
 
 // `test/` holds the DOM-free node:test units; `tests/` holds these browser
 // tests, which are what actually cover the drawing tools.
