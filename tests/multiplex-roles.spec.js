@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-// multiplex.js has two roles -- a presenter drives, an audience follows -- and
+// multiplex.js has two views -- a presenter drives, a student follows -- and
 // two transports: the relay, and the BroadcastChannel that reaches this
 // browser's other windows. The rule is meant to be the same on both, so a
 // window being watched never moves the ones beside it.
@@ -64,9 +64,8 @@ test('a plain browser tab does not drive the tabs beside it', async ({ page }) =
   expect(await settle(page), 'the tab drove the channel').toEqual([]);
 });
 
-// The projector Mac signs in as the audience and follows the relay, but it was
-// still driving on the channel: a drag of its own slider, or a stray click,
-// went out to every other window of that browser.
+// An audience once followed the relay but still drove the channel: a drag of
+// its own slider, or a stray click, went out to every other window of the browser.
 test('a relay audience does not drive the windows beside it', async ({ page }) => {
   await open(page, { role: 'audience', token: 'test-token' });
   await nextSlide(page);
@@ -91,7 +90,7 @@ test('a projected window with no credentials follows the channel without answeri
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
 
   await page.evaluate(() => new BroadcastChannel('reveal-multiplex').postMessage({
-    state: { indexh: 1, indexv: 0 }, path: location.pathname
+    state: { indexh: 1, indexv: 0 }, path: location.pathname, at: Date.now()
   }));
   await expect.poll(() => page.evaluate(() => Reveal.getIndices().h),
     { message: 'the projected window did not follow' }).toBe(1);
@@ -103,11 +102,8 @@ test('a projected window with no credentials follows the channel without answeri
 });
 
 /* ------------------------ which mode this window is in ------------------ */
-// Annotate and Display are the same deck with the same chrome, and the only
-// way to tell them apart is to draw on one. On the iPad that makes a Display
-// window indistinguishable from a Pencil that has stopped working, which is
-// how a lecture gets spent debugging the wrong thing. Each window says what it
-// is as it opens, and then gets out of the way.
+// The two views are the same deck with the same chrome. Each window says which
+// it is as it opens, and then gets out of the way.
 
 async function openProjected(page) {
   await inApp(page);
@@ -117,17 +113,17 @@ async function openProjected(page) {
 
 const mode = page => page.locator('.multiplex-mode');
 
-test('a projected window says it is only displaying', async ({ page }) => {
+test('a projected window says it is following', async ({ page }) => {
   await openProjected(page);
 
-  await expect(mode(page)).toContainText(/display/i);
+  await expect(mode(page)).toContainText(/following/i);
   await expect(mode(page), 'the caption stayed on the projector').toBeHidden({ timeout: 15_000 });
 });
 
-test('a presenting window says it is the one being written on', async ({ page }) => {
+test('a presenting window says it is presenting', async ({ page }) => {
   await open(page, { role: 'presenter', token: 'test-token' });
 
-  await expect(mode(page)).toContainText(/annotate/i);
+  await expect(mode(page)).toContainText(/presenting/i);
 });
 
 test('an ordinary deck says nothing about modes', async ({ page }) => {
@@ -140,15 +136,14 @@ test('an ordinary deck says nothing about modes', async ({ page }) => {
 // A window that is only watching still has a reason to look back a slide, and
 // being dragged forward again by the next message is worse than not moving at
 // all. One moved by hand stops following, says so, and keeps the way back one
-// tap away. It is also what an iPad accidentally opened in Display mode looks
-// like: the first swipe announces it rather than silently doing nothing.
+// tap away.
 
 const chip = page => page.locator('.multiplex-detached');
 
 // Post as some other window would. Waits for the deck to have taken it, so a
 // following assertion is not racing the message.
 const tell = (page, indexh) => page.evaluate(h => new BroadcastChannel('reveal-multiplex')
-  .postMessage({ state: { indexh: h, indexv: 0 }, path: location.pathname }), indexh);
+  .postMessage({ state: { indexh: h, indexv: 0 }, path: location.pathname, at: Date.now() }), indexh);
 
 const at = page => page.evaluate(() => Reveal.getIndices().h);
 

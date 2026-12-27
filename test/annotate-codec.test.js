@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  VERSION, packPoints, unpackPoints, packInk, unpackInk
+  VERSION, packPoints, unpackPoints, packInk, unpackInk, inkKey
 } = require('../_extensions/Pat-Laub/annotate/annotate-codec.js');
 
 // The codec exists to make saved ink small enough that none of it has to be
@@ -103,4 +103,17 @@ test('a stroke too spread out for the packed form stays plain, and still reads b
 test('unpacking tolerates ink that holds nothing', () => {
   assert.deepEqual(unpackInk({}), {});
   assert.deepEqual(unpackInk({ '0.0': [] }), { '0.0': [] });
+});
+
+// Two devices compare ink by name, so a stroke has to go by the same one after
+// it has been stored or sent, and a stroke that has changed by another.
+test('a stroke keeps its name through packing, and a changed one gets a new name', () => {
+  const drawn = stroke([[1392.4, 276, 0.41], [1393.7, 277.3, 0.42]]);
+  const text = { t: 'text', c: '#252525', f: 34, v: 'Hello', p: [[1, 2], [3, 2], [3, 4], [1, 4]] };
+  const back = unpackInk(JSON.parse(JSON.stringify(packInk({ a: [drawn, text] })))).a;
+  assert.equal(inkKey(back[0]), inkKey(drawn));
+  assert.equal(inkKey(back[1]), inkKey(text));
+
+  assert.notEqual(inkKey(stroke([[1392.5, 276, 0.41], [1393.7, 277.3, 0.42]])), inkKey(drawn));
+  assert.notEqual(inkKey(Object.assign({}, text, { v: 'Hello!' })), inkKey(text));
 });
