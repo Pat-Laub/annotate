@@ -95,6 +95,40 @@ test('a device back from a dropped connection catches up', async ({ browser }) =
   await onSlide(ipad, 1, 'the phone dragged the iPad back');
 });
 
+// A deck's own controls (ACTL2131's sliders and shared answers) travel as `send`
+// events, and answer 'welcome' with where they stand.
+const control = device => device.page.evaluate(() => {
+  window.value = 'default';
+  const send = () => document.dispatchEvent(Object.assign(new CustomEvent('send'), { content: { control: window.value } }));
+  document.addEventListener('welcome', send);
+  document.addEventListener('received', e => { if (e.content.control) window.value = e.content.control; });
+  window.setControl = v => { window.value = v; send(); };
+});
+const reads = (device, v, message) => expect.poll(() => device.page.evaluate(() => window.value), { message }).toBe(v);
+
+test('a device that joins takes on the others\' controls, and resets none', async ({ browser }) => {
+  const ipad = await join(browser), mac = await join(browser);
+  await control(ipad);
+  await control(mac);
+  await go(ipad, 1);
+  await onSlide(mac, 1);
+  await mac.page.evaluate(() => window.setControl('moved'));
+  await reads(ipad, 'moved');
+
+  mac.cut = true;
+  await ipad.page.evaluate(() => window.setControl('moved again'));
+  await reconnect(mac);
+  await reads(mac, 'moved again', 'the Mac did not catch up');
+  await reads(ipad, 'moved again', 'the Mac reset the iPad');
+
+  const phone = await join(browser);
+  await control(phone);
+  await reconnect(phone);
+  await reads(phone, 'moved again', 'the phone did not catch up');
+  await reads(ipad, 'moved again', 'the phone reset the iPad');
+  await reads(mac, 'moved again', 'the phone reset the Mac');
+});
+
 test('ink from every device reaches all of them', async ({ browser }) => {
   const ipad = await join(browser), mac = await join(browser);
   await drawStroke(ipad.page, HIGH);
