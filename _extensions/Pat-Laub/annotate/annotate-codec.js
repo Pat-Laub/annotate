@@ -18,7 +18,7 @@
 //     uint8  pressure, in hundredths
 //
 // -- plus an int32 pair at the head of each stroke for where it starts, since
-// an absolute coordinate on a 3744-unit page does not fit an int16 of tenths.
+// an absolute coordinate need not fit an int16 of tenths.
 // Base64 over that is about 7 bytes a point: a third of what the JSON cost, so
 // every sample can now be kept for less than the thinned ones used to cost.
 //
@@ -31,7 +31,7 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.AnnotationCodec = api;
 })(typeof window !== 'undefined' ? window : this, function () {
-  var VERSION = 7;
+  var VERSION = 8;
   var HEAD = 8;               // two int32: the stroke's first point, in tenths
   var STRIDE = 5;             // int16 dx, int16 dy, uint8 pressure
   var LIMIT = 32767;          // what a delta of tenths has to fit in

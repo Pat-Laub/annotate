@@ -37,7 +37,7 @@
 
   // How wide each tool draws, in slide coordinates. These defaults are tuned
   // for handwriting at the deck's corrected, browser-independent scale.
-  var WIDTHS = { pen: 5, highlighter: 86 };
+  var WIDTHS = { pen: 1.7, highlighter: 29 };
 
   // The rest of what perfect-freehand needs, which is what gives a stroke its
   // shape rather than its weight: how far pressure narrows it, how much the
@@ -66,7 +66,7 @@
   // than as a multiple, so that changing the defaults above never compounds
   // with a choice already made — for every deck on the device.
   var NIB = { min: 0.25, max: 3, step: 1.25 };
-  var WIDTH_STORE = 'reveal-ink-width-v2';
+  var WIDTH_STORE = 'reveal-ink-width-v3';
 
   // Black ink is black, but a black *highlighter* is a grey smear over the
   // words it is meant to pick out. The black swatch draws — and shows itself
@@ -77,8 +77,8 @@
   // the tool does not make.
   var RUBBER = '#f9a8d4';
 
-  var ERASER = 10;      // eraser hit radius, in slide coordinates
-  var RESIZE_HANDLE = 12; // selection-corner display and touch hit radius
+  var ERASER = 3.3;     // eraser hit radius, in slide coordinates
+  var RESIZE_HANDLE = 4; // selection-corner display and touch hit radius
   var UNDO_DEPTH = 40;  // snapshots kept per slide
 
   // The fixed stage the deck is shown on, where it has one, and what the tools
@@ -129,30 +129,29 @@
   // overshoots a word's ends falls under it until it has filled them in.
   var SCRIBBLE = {
     reversals: 3,   // direction reversals along the long axis
-    travel: 10,     // how far a reversal must go to be one, not end-of-stroke wobble
+    travel: 3.3,    // how far a reversal must go to be one, not end-of-stroke wobble
     progress: 0.09, // net displacement over path length: a scribble goes nowhere
     overlap: 0.3,   // bounding-box overlap needed before counting crossings
     crossings: 3,   // crossings with a *single* stroke before it is erased
-    size: 90,       // smallest scribble that erases; below it, a point is being filled in
+    size: 30,       // smallest scribble that erases; below it, a point is being filled in
     elongated: 5,   // a stroke this many times longer than wide is a line...
     aligned: 20,    // ...and a scribble within this many degrees of it is going over it
-    slack: 4,       // padding on every box, so a straight stroke has an area
-    tolerance: 2    // simplification tolerance; ink is sampled far finer than needed
+    slack: 1.3,     // padding on every box, so a straight stroke has an area
+    tolerance: 0.7  // simplification tolerance; ink is sampled far finer than needed
   };
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var KINDS = ['highlighter', 'pen', 'text'];   // a layer each, lowest first
   // The format version is in the key, so ink written by an older build is not
-  // read rather than mis-read. v6 stored the points as plain JSON; v7 packs
-  // them (annotate-codec.js) and keeps every sample instead of thinning.
-  var STORE = 'reveal-ink-v7:' + location.pathname;
+  // read rather than mis-read. v7 was in units a third the size of these.
+  var STORE = 'reveal-ink-v8:' + location.pathname;
   // What the ink store deliberately forgets. An export used to be the state the
   // slides ended in; a stroke that was rubbed out left no trace, so the one
   // thing a misfiring gesture produces -- the stroke it took, and the scribble
   // that took it -- was exactly what could not be looked at afterwards. This
   // keeps them, packed the same way and beside the rest, so a lecture exports
   // as what happened rather than as what survived.
-  var ERASED_STORE = 'reveal-ink-erased-v7:' + location.pathname;
-  var GONE_STORE = 'reveal-ink-gone-v7:' + location.pathname;
+  var ERASED_STORE = 'reveal-ink-erased-v8:' + location.pathname;
+  var GONE_STORE = 'reveal-ink-gone-v8:' + location.pathname;
 
   // Which end of a multiplexed deck this is. The role is stored per device by a sign-in
   // page and read from the same localStorage keys the
@@ -183,7 +182,7 @@
   var PRINT = /(?:^|[?&])print-pdf(?:[=&]|$)/i.test(location.search);
   var PRINT_INK = PRINT && /(?:^|[?&])ink(?:[=&]|$)/i.test(location.search);
   var RULE_STORE = 'reveal-ink-rules';
-  var RULE_SPACING_STORE = 'reveal-ink-rule-spacing';
+  var RULE_SPACING_STORE = 'reveal-ink-rule-spacing-v2';
   var PRESSURE_STORE = 'reveal-ink-pressure';
   var DELAY_STORE = 'reveal-ink-multiplex-delay';
   // Where the tool rail was last left, per deck: the deck's `dock` option only
@@ -200,8 +199,8 @@
   // Centre ordinary light Pencil writing near perfect-freehand's neutral 0.5
   // width, while retaining useful room on either side for pressure variation.
   var PRESSURE = { enabledByDefault: true, baseline: 0.35, scale: 0.75 };
-  var RULES = { spacing: 92, min: 60, max: 124, step: 8, margin: 64 };
-  var TEXT = { size: 34, width: 360, lineHeight: 1.25, padding: 0.16, dragThreshold: 6 };
+  var RULES = { spacing: 31, min: 20, max: 41, step: 3, margin: 21 };
+  var TEXT = { size: 11.3, width: 120, lineHeight: 1.25, padding: 0.16, dragThreshold: 2 };
 
   /* -------------------------------- state -------------------------------- */
 
@@ -306,8 +305,8 @@
 
   /* ------------------------------ stroke maths --------------------------- */
 
-  // A coordinate is written to the nearest tenth of a page unit, which on the
-  // stage's 3744-unit page is a fraction of a device pixel. Left alone these
+  // A coordinate is written to the nearest tenth of a page unit, a fraction of
+  // a device pixel. Left alone these
   // come out of perfect-freehand as full doubles, and a page of handwriting is
   // then a megabyte of digits nobody can see -- which the overview, holding a
   // copy of every page at once, pays for all at once.
@@ -1522,7 +1521,7 @@
   // moves at the speed of the hand rather than of the wire. It never enters
   // `ink`, so nothing saved, exported or printed sees it; the recorder hears it
   // like any other message.
-  var LASER = { fade: 600, gap: 250, colour: '#d94827', width: 15 };
+  var LASER = { fade: 600, gap: 250, colour: '#d94827', width: 5 };
 
   function toggleLaser() {
     laser = !laser;
@@ -2112,9 +2111,7 @@
   // have had -- on release, and only if the tip stayed put, so that a stroke
   // begun over the corner is never mistaken for a tap.
   var chromeTap = null;
-  function tapSlop() {   // 12 of the screen's pixels, whatever the page's are
-    return 12 / (window.visualViewport ? visualViewport.scale : 1);
-  }
+  var CHROME_TAP_SLOP = 12;
 
   function forwardChromeTap(type, e) {
     if (type === 'pointerdown') {
@@ -2126,8 +2123,8 @@
     var tap = chromeTap;
     chromeTap = null;
     if (!tap || !tap.el.isConnected) return;
-    if (Math.abs(e.clientX - tap.x) > tapSlop() ||
-        Math.abs(e.clientY - tap.y) > tapSlop()) return;
+    if (Math.abs(e.clientX - tap.x) > CHROME_TAP_SLOP ||
+        Math.abs(e.clientY - tap.y) > CHROME_TAP_SLOP) return;
     if (chromeUnder(e) !== tap.el) return;
     tap.el.click();
   }
@@ -2613,7 +2610,7 @@
   // it, in fractions of the stage, and whether it lies `across` -- along the
   // top or bottom -- or stands up beside a side. It is clamped inside the stage
   // every time it is placed, so pushing it at an edge parks it there.
-  var DOCK_MARGIN = 24;  // $ink-dock-margin
+  var DOCK_MARGIN = 8;  // $ink-dock-margin
   var DOCK_STARTS = {
     right: { x: 1, y: 0.5, across: false },
     left: { x: 0, y: 0.5, across: false },
@@ -2693,8 +2690,8 @@
       e.preventDefault();
       e.stopPropagation();
       // Within a tap's slop it is still a tap, which folds the rail on release.
-      if (!drag.moved && Math.abs(e.clientX - drag.x) <= tapSlop() &&
-          Math.abs(e.clientY - drag.y) <= tapSlop()) return;
+      if (!drag.moved && Math.abs(e.clientX - drag.x) <= CHROME_TAP_SLOP &&
+          Math.abs(e.clientY - drag.y) <= CHROME_TAP_SLOP) return;
       drag.moved = true;
       var p = at(e);
       var side = Math.min(p.x, p.sw - p.x) / p.sw;
@@ -3053,8 +3050,8 @@
     }, { passive: true });
     panel.addEventListener('touchmove', function (e) {
       var t = e.changedTouches[0];
-      if (railTouch && Math.abs(t.clientX - railTouch.x) <= tapSlop() &&
-          Math.abs(t.clientY - railTouch.y) <= tapSlop()) return;
+      if (railTouch && Math.abs(t.clientX - railTouch.x) <= CHROME_TAP_SLOP &&
+          Math.abs(t.clientY - railTouch.y) <= CHROME_TAP_SLOP) return;
       railTouch = null;
       if (e.cancelable) e.preventDefault();
     }, { passive: false });

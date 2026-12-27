@@ -92,7 +92,7 @@
   // `step` is off because what it bought is no longer needed. It is not
   // destructive the way `flat` is -- it only skips an incoming sample, never
   // takes back a kept one -- but it is an economy, and the economy has been
-  // paid for twice over: the packed v7 encoding (annotate-codec.js) spends
+  // paid for twice over: the packed encoding (annotate-codec.js) spends
   // about 8 bytes on a point where the old JSON spent 20, and saved ink only
   // has to outlive one lecture. A deck is written on, exported, and done with;
   // localStorage is the buffer between those two moments, not an archive. A
@@ -109,11 +109,10 @@
   // thresholds it is handed: the unit tests drive them directly, and a caller
   // storing ink somewhere tighter may want them. `step`, `flat` and `span` are
   // distances in the page's own units, so were they turned back on they would
-  // have to track the authored page -- the values below are for the 3744-unit
-  // page the stage draws, three times the 1248-unit page they were first tuned
-  // against. `pressure` is a pressure difference and `repeat` a count, so
+  // have to track the authored page -- the values below are for the 1248-unit
+  // page the stage draws. `pressure` is a pressure difference and `repeat` a count, so
   // neither scales.
-  var SAMPLING = { repeat: 32, step: 0, flat: 0, span: 36, pressure: 0.03 };
+  var SAMPLING = { repeat: 32, step: 0, flat: 0, span: 12, pressure: 0.03 };
 
   function seenRecently(points, q, repeat) {
     for (var i = Math.max(0, points.length - repeat); i < points.length; i++) {

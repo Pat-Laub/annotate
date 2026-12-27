@@ -30,8 +30,8 @@ These are the defaults:
       tools: closed         # `open` puts the tools in hand from the start
       pages: false          # grow a blank page by navigating past the last slide
       dock: right           # where the tool rail starts: right, left, top or bottom
-      penWidth: 5           # starting nib width, in slide coordinates
-      laserWidth: 15        # width of the laser trail
+      penWidth: 1.7         # starting nib width, in slide coordinates
+      laserWidth: 5         # width of the laser trail
       delay: 20             # how long a viewer holds each packet before drawing it
       pdf: generate         # how the annotated PDF is made (below)
       pdfSource: "{deck}.pdf"
@@ -111,7 +111,7 @@ rail).
 
 ## Saved ink
 
-Ink is kept in `localStorage` under `reveal-ink-v7:<deck path>`, and the panel
+Ink is kept in `localStorage` under `reveal-ink-v8:<deck path>`, and the panel
 writes the same structure to a file. A stroke is stored packed by
 `annotate-codec.js`: an int32 pair for where it starts, then five bytes a point
 — int16 dx, int16 dy in tenths of a page unit, and a byte of pressure in
