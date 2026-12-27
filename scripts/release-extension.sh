@@ -3,7 +3,7 @@
 #   git subtree add --prefix=_extensions/Pat-Laub/scribble <repo> <tag> --squash
 #
 # `git subtree split` cannot be used here: this repo *contains* another subtree
-# (Pat-Laub/slide-stage, for the fixture decks), and split dies on that
+# (Pat-Laub/lecture-slides, for the fixture decks), and split dies on that
 # subtree's squash commit with "no new revisions were found". Building the
 # payload commit directly is simpler and immune to that, and --squash consumers
 # never look at its history.

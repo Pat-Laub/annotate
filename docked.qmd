@@ -1,7 +1,7 @@
 ---
 pagetitle: Annotate fixture with the tools docked along the bottom
 format:
-  slide-stage-revealjs:
+  lecture-slides-revealjs:
     annotate:
       pages: false
       penWidth: 5

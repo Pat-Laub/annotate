@@ -44,7 +44,7 @@ test('overview copies are drawn from simplified ink', async ({ page }) => {
 });
 
 // The previews hang inside the slide sections, which puts them at the mercy of
-// whatever the deck's theme does to a section's children. slide-stage shrinks
+// whatever the deck's theme does to a section's children. lecture-slides shrinks
 // those children to fit its overview card (`section:not(.stack) > *`), which
 // took the layers out of absolute positioning: in flow they added their full
 // height to the slide, and reveal centres a slide on the content it measures,

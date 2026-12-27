@@ -1,7 +1,7 @@
 ---
 pagetitle: Annotate fixture with the tools put away
 format:
-  slide-stage-revealjs:
+  lecture-slides-revealjs:
     annotate:
       tools: closed
       pages: false

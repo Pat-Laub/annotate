@@ -6,7 +6,7 @@ the browser's localStorage.
 
 ```yaml
 format:
-  slide-stage-revealjs:
+  lecture-slides-revealjs:
     filters: [annotate]
     theme: [..., _extensions/Pat-Laub/annotate/annotate.scss]
 ```

@@ -1,7 +1,7 @@
 ---
 pagetitle: Annotate fixture whose controls auto-hide
 format:
-  slide-stage-revealjs:
+  lecture-slides-revealjs:
     stage-chrome: auto-hide
     annotate:
       tools: closed

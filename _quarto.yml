@@ -20,7 +20,7 @@ project:
 # along the bottom rather than on the right. `portrait.qmd` is a page taller
 # than it is wide.
 format:
-  slide-stage-revealjs:
+  lecture-slides-revealjs:
     theme: [white, fixture.scss, _extensions/Pat-Laub/annotate/annotate.scss]
     controls: true
     controls-layout: bottom-right

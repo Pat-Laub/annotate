@@ -134,7 +134,7 @@ test('a finger swipe turns the page with a tool in hand', async ({ page }) => {
 });
 
 // A title slide is a short box centred on the page, so below it a finger is
-// over nothing of the slide's: slide-stage keeps the backgrounds out of hit
+// over nothing of the slide's: lecture-slides keeps the backgrounds out of hit
 // testing, so the stage itself is what lies there. That is the page, not a
 // control to stand aside for, and the swipe still has to reach reveal.
 test('a finger swipe over bare slide background turns the page', async ({ page }) => {

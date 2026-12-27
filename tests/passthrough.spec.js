@@ -11,7 +11,7 @@ const { tool } = require('./support/pad');
 // enumerated -- which means anything not on the list is slide content by
 // default, and a control that arrives later is drawn over rather than worked.
 //
-// Two things were: a panel some other extension puts over the deck (slide-stage
+// Two things were: a panel some other extension puts over the deck (lecture-slides
 // draws its overview grid this way, outside `.reveal` entirely), and a control
 // inside a slide. Both are covered here because they fail for one reason and a
 // fix that only knows about one of them is a list with an extra name on it.
@@ -112,7 +112,7 @@ test.describe('a tool in hand leaves live controls alone', () => {
   });
 });
 
-// slide-stage's overview grid is a panel appended beside the stage, outside
+// lecture-slides' overview grid is a panel appended beside the stage, outside
 // `.reveal` and so outside anything the deck calls a slide. Nothing about it is
 // annotate's to know, which is the point: a panel put over the deck by someone
 // else has to work without annotate having been told its name. Modelled here

@@ -14,7 +14,7 @@ test('the bottom-left buttons are the same size as each other', async ({ page })
       const r = el.getBoundingClientRect();
       return { w: r.width, h: r.height, left: r.left, bottom: r.bottom };
     }));
-  // Full-screen, overview and the pen: the first two are slide-stage's.
+  // Full-screen, overview and the pen: the first two are lecture-slides'.
   expect(drawn.length, 'the corner should hold the full-screen, overview and pen buttons').toBe(3);
 
   // The icons themselves, not the tap targets: a row where one glyph is a
@@ -28,7 +28,7 @@ test('the bottom-left buttons are the same size as each other', async ({ page })
 });
 
 // Quarto's reveal-menu shared this corner and had to be restyled to fit the
-// stage; slide-stage turns it off, so nothing else lands here.
+// stage; lecture-slides turns it off, so nothing else lands here.
 test('nothing else shares the bottom-left corner', async ({ page }) => {
   await openPad(page);
   await expect(page.locator('.slide-menu-button')).toHaveCount(0);
@@ -94,7 +94,7 @@ test('C hides and shows the corner buttons', async ({ page }) => {
     document.documentElement.classList.contains('ink-chrome-on'))).toBe(true);
 });
 
-// A projected screen leaves its arrows and corner buttons to slide-stage's
+// A projected screen leaves its arrows and corner buttons to lecture-slides'
 // `stage-chrome: auto-hide`: out of sight until the mouse moves anywhere, and
 // gone again once it rests. C still takes the corner row away outright.
 test('a projected screen shows its controls while the mouse moves', async ({ page }) => {

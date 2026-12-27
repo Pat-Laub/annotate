@@ -1755,7 +1755,7 @@
   // over the deck without being part of a slide, so a panel another extension
   // appends is reached without annotate having been told it exists. The list of
   // class names this replaced could only name what was there when it was
-  // written: slide-stage's slide overview came later, was not on it, and a tap
+  // written: lecture-slides' slide overview came later, was not on it, and a tap
   // on a preview was taken as ink -- which on an iPad, with no Esc to fall back
   // on, left the grid up with no way out of it at all.
   //
@@ -2381,7 +2381,7 @@
     sync();
   }
 
-  // The buttons in the bottom-left corner. A deck with slide-stage's
+  // The buttons in the bottom-left corner. A deck with lecture-slides'
   // `stage-chrome: auto-hide` shows them only while the mouse moves; C takes
   // them away outright when the corner is in the way, and puts them back.
   function showChrome(on) {
@@ -2444,7 +2444,7 @@
 
   // The geometry goes on the element itself, not in the stylesheet. These layers
   // are children of a slide section, and a deck's theme styles those children:
-  // slide-stage shrinks them to its overview card, which took the layers out of
+  // lecture-slides shrinks them to its overview card, which took the layers out of
   // absolute positioning. In flow they added their own height to the slide, and
   // reveal centres a slide on the content it measures, so the heading was
   // pushed up out of its card and the ink landed nowhere near the page it was

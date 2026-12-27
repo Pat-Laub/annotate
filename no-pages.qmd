@@ -1,7 +1,7 @@
 ---
 pagetitle: Annotate fixture without page growth
 format:
-  slide-stage-revealjs:
+  lecture-slides-revealjs:
     annotate:
       pages: false
       penWidth: 5

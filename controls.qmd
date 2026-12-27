@@ -1,7 +1,7 @@
 ---
 pagetitle: Annotate fixture with interactive slide content
 format:
-  slide-stage-revealjs:
+  lecture-slides-revealjs:
     annotate:
       tools: closed
       pages: false
