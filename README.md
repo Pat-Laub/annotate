@@ -163,6 +163,7 @@ npm run render                   # quarto render, into docs/
 npm test
 npm run render:q2                # the same with Quarto 2, into build/q2/
 npm run test:q2
+npm run test:ios                 # memory in an iPhone simulator; takes deck addresses too
 ```
 
 Playwright's output goes to `build/test-results` (`scripts/buildpaths.js`;
