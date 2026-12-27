@@ -21,6 +21,20 @@ test('a stroke is drawn and survives a reload', async ({ page }) => {
   await expect(paths(page)).toHaveCount(1);
 });
 
+// Every sheet a phone paints costs it about 150 MB while anything on the slide
+// is moving, and four of them were enough for iOS to close the page.
+test('a sheet with no ink on it is not painted', async ({ page }) => {
+  await openPad(page);
+  const visibility = () => page.evaluate(() => Object.fromEntries(
+    [...document.querySelectorAll('.deck-stage > .ink-layer, .deck-stage .ink-laser')]
+      .map(sheet => [sheet.getAttribute('class').split(' ').pop(), getComputedStyle(sheet).visibility])));
+  expect(await visibility()).toEqual({
+    'ink-text': 'hidden', 'ink-pen': 'hidden', 'ink-highlighter': 'hidden', 'ink-laser': 'hidden' });
+
+  await drawStroke(page);
+  expect((await visibility())['ink-pen']).toBe('visible');
+});
+
 // The reload above proves the ink comes back; this proves it was written down
 // in the packed form rather than as plain JSON. Nothing else fails if the
 // packing silently stops happening -- the ink still round-trips, just several

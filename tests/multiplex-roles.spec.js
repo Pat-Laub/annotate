@@ -280,3 +280,16 @@ test('a projected window shows the progress bar', async ({ page }) => {
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await expect(page.locator('.reveal .progress')).toBeVisible();
 });
+
+test('the latency readout shows only when the address asks for it', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('multiplex-debug', '1');
+    window.__multiplex = { role: 'presenter', token: 'test-token', server: 'http://127.0.0.1:9' };
+  });
+  for (const [query, count] of [['', 0], ['?latency', 1]]) {
+    await page.goto('no-pages.html' + query);
+    await page.waitForFunction(() => window.Reveal && Reveal.isReady());
+    await expect(page.locator('.multiplex-mode')).toHaveCount(1);
+    await expect(page.locator('.multiplex-latency')).toHaveCount(count);
+  }
+});
