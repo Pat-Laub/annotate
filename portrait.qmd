@@ -3,8 +3,8 @@ pagetitle: Annotate fixture on a portrait page
 format:
   lecture-slides-revealjs:
     theme: [white, fixture.scss, portrait.scss, _extensions/Pat-Laub/annotate/annotate.scss]
-    width: 2106
-    height: 3744
+    width: 702
+    height: 1248
     annotate:
       pages: false
 ---

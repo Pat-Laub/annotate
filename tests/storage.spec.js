@@ -8,7 +8,7 @@ async function refuseInkSaves(page, error) {
   await page.addInitScript(([name, message]) => {
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
-      if (String(key).indexOf('reveal-ink-v7:') === 0) {
+      if (String(key).indexOf('reveal-ink-v8:') === 0) {
         const e = new Error(message);
         e.name = name;
         throw e;

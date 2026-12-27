@@ -106,12 +106,12 @@ test('the laser is its own width, and the pen does not change it', async ({ page
   };
 
   const before = await sweepWidth();
-  expect(before.w).toBe(15);
+  expect(before.w).toBe(5);
   expect(before.height).toBeLessThanOrEqual(before.w * 1.2);
 
   await page.keyboard.press(']');
   const after = await sweepWidth();
-  expect(after.w).toBe(15);
+  expect(after.w).toBe(5);
 });
 
 // L is reveal's vim-style right in the overview, so it must stay navigation.

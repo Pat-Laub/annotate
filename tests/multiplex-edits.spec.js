@@ -115,7 +115,7 @@ test('importing a file sends what was in it to viewers', async ({ page }) => {
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({
       format: 'scribble-ink',
-      version: 7,
+      version: 8,
       ink: { 'scribble-slide-001': [
         { t: 'pen', c: '#2668c7', w: 5, s: true, p: [[900, 900, 0.5], [1200, 1000, 0.5]] }
       ] }

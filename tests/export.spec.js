@@ -171,7 +171,7 @@ test('a viewer prints the ink it was sent', async ({ page }) => {
   await openPad(page);
   await drawStroke(page);
   const saved = () => page.evaluate(() =>
-    JSON.parse(localStorage.getItem('reveal-ink-v7:' + location.pathname)));
+    JSON.parse(localStorage.getItem('reveal-ink-v8:' + location.pathname)));
   await expect.poll(saved, { message: 'the stroke was not saved' }).toBeTruthy();
   const stored = await saved();
 

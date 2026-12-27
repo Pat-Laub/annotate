@@ -45,10 +45,10 @@ test('ink is stored packed, not as plain JSON points', async ({ page }) => {
   await page.waitForTimeout(600);   // the debounced save
 
   const stored = await page.evaluate(() => {
-    const key = Object.keys(localStorage).find(k => k.startsWith('reveal-ink-v7:'));
+    const key = Object.keys(localStorage).find(k => k.startsWith('reveal-ink-v8:'));
     return key ? JSON.parse(localStorage.getItem(key)) : null;
   });
-  expect(stored, 'nothing was saved under a v7 key').not.toBeNull();
+  expect(stored, 'nothing was saved under a v8 key').not.toBeNull();
 
   const strokes = Object.values(stored).flat();
   expect(strokes.length).toBeGreaterThan(0);

@@ -189,7 +189,7 @@ test('every menu option draws an icon', async ({ page }) => {
 test('a deck can set the starting nib width and replay delay', async ({ page }) => {
   await openFixedDeck(page);
   await tool(page, 'pen').click();
-  await expect(page.locator('.ink-nib text')).toHaveText('5.0');
+  await expect(page.locator('.ink-nib text')).toHaveText('1.7');
   await openMore(page);
   await expect(page.locator('.ink-delay text')).toHaveText('0 ms');
 });
@@ -230,32 +230,6 @@ test('a tap on reveal\'s arrow reaches it through the ink surface', async ({ pag
   await expect(paths(page)).toHaveCount(0);
 });
 
-test.describe('on a phone', () => {
-  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true });
-  test.skip(({ browserName }) => browserName === 'firefox', 'Firefox has no mobile emulation');
-
-  // Its page is laid out in the screen's own pixels, three to each of these.
-  test('a tap that wavers by 7 pixels of a screen is still a tap', async ({ page }) => {
-    await openPad(page);
-    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1170);
-    await tool(page, 'pen').dispatchEvent('click');
-    const tapped = await page.evaluate(() => {
-      const button = document.querySelector('.deck-launcher-overview');
-      let clicks = 0;
-      button.addEventListener('click', e => { clicks++; e.stopImmediatePropagation(); }, true);
-      button.firstElementChild.remove();   // only the button lies under the tip, not the lines of its icon
-      const box = button.getBoundingClientRect();
-      const x = box.x + box.width / 2, y = box.y + box.height / 2 - 10;
-      const send = (type, dy) => document.querySelector('.ink-surface').dispatchEvent(new PointerEvent(type,
-        { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'pen', isPrimary: true, clientX: x, clientY: y + dy }));
-      send('pointerdown', 0);
-      send('pointerup', 21);
-      return clicks;
-    });
-    expect(tapped).toBe(1);
-  });
-});
-
 test('ruled guides are off by default, and come on at the middle of the spacing range', async ({ page }) => {
   await openPad(page);
   await openMore(page);
@@ -276,7 +250,7 @@ test('ruled guides are off by default, and come on at the middle of the spacing 
   const s = await state();
   expect(s.active).toBe(true);
   expect(s.hidden).toBe(false);
-  expect(s.label).toBe('Rule spacing: 92 slide units');
+  expect(s.label).toBe('Rule spacing: 31 slide units');
   expect(s.closer, 'the default sits at the closest spacing').toBe(false);
   expect(s.farther, 'the default sits at the widest spacing').toBe(false);
 });

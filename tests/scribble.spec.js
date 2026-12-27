@@ -102,7 +102,7 @@ test('a viewer fades the ink a scribble has marked', async ({ page }) => {
 // the iPad.
 //
 // Scaled 3x about its centre. `travel` is 10 slide units, and this deck's
-// canvas is reveal's default 960x700 against the lecture deck's 3744x2106:
+// canvas is reveal's default 960x700 against the lecture deck's 1248x702:
 // at the size it was actually written the letter is 32x53 units here and its
 // doubling back falls under `travel`, which is not the bug. At 3x it is
 // 80x151, close to the 93x144 it occupied on the iPad.
@@ -154,7 +154,7 @@ test('undo brings the scribble back as ink before undoing the erase', async ({ p
 // The export used to be the state the slides ended in, which is the one state
 // that cannot show a gesture misfiring: the stroke it took is gone from it.
 const readLog = page => page.evaluate(() => {
-  const raw = JSON.parse(localStorage.getItem('reveal-ink-erased-v7:' + location.pathname) || '{}');
+  const raw = JSON.parse(localStorage.getItem('reveal-ink-erased-v8:' + location.pathname) || '{}');
   return Object.values(raw).flat().map(s => s.x);
 });
 

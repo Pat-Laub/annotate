@@ -22,7 +22,7 @@ async function join(browser, query = '', { ink } = {}) {
   await context.addInitScript(ink => {
     if (ink && !localStorage.getItem('seeded')) {
       localStorage.setItem('seeded', '1');
-      localStorage.setItem('reveal-ink-v7:' + location.pathname, ink);
+      localStorage.setItem('reveal-ink-v8:' + location.pathname, ink);
     }
     window.__mpxBridgeInstalled = true;
     window.BroadcastChannel = function () {

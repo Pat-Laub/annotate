@@ -17,7 +17,7 @@ const {
 function stroke(p) { return { t: 'pen', c: '#252525', w: 12.3, s: false, p: p }; }
 
 test('the format announces itself so a reader can refuse what it does not know', () => {
-  assert.equal(VERSION, 7);
+  assert.equal(VERSION, 8);
 });
 
 test('a stroke survives packing exactly, to the last tenth', () => {
@@ -26,7 +26,7 @@ test('a stroke survives packing exactly, to the last tenth', () => {
 });
 
 test('coordinates further out than a delta can reach still come back', () => {
-  // The page is 3744 units wide, so an absolute coordinate does not fit the
+  // An absolute coordinate need not fit the
   // int16 the deltas use. The first point is written as a full-width origin.
   const p = [[3743.9, 2105.8, 0.5], [3740.1, 2100.2, 0.5]];
   assert.deepEqual(unpackPoints(packPoints(p)), p);
@@ -90,7 +90,7 @@ test('packing leaves the ink it was given alone', () => {
 
 test('a stroke too spread out for the packed form stays plain, and still reads back', () => {
   // A single step wider than an int16 of tenths cannot be encoded. It cannot
-  // arise from a pen on a 3744-unit page, but the format says what happens if
+  // arise from a pen on a page, but the format says what happens if
   // it ever does: that stroke is stored unpacked and the rest are not affected.
   const wild = stroke([[0, 0, 0.5], [30000, 0, 0.5]]);
   const ink = { '0.0': [wild, stroke([[1, 1, 0.5], [2, 2, 0.5]])] };
