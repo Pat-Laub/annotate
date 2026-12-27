@@ -36,7 +36,7 @@ These are the defaults:
       pdf: generate         # how the annotated PDF is made (below)
       pdfSource: "{deck}.pdf"
     multiplex-relay:
-      server: null          # the relay that mirrors a presenter's slides and ink
+      server: null          # the relay that keeps presenting devices in step
 ```
 
 A nib width or delay the presenter has already stepped is remembered, and wins
@@ -61,9 +61,23 @@ an overlay on an iPad, which prints to A4 regardless. Promises pushed onto
 `annotate-export` event on the document, with the mode in its detail, comes
 before any export.
 
-The relay is inert unless the browser has been given a role and token: without
-those it opens no socket and contacts no server. It is not under `multiplex`
-because Quarto reserves that key for its own plugin.
+## Presenting from several devices
+
+With a relay, a deck has two views. A **presenter's** can be open on any number
+of devices at once -- an iPad to write on, a phone to change slides, the laptop
+on the projector -- and whatever one does, the others show: slides, overview,
+ink and laser. The tools, ruled lines and the like stay on the device they were
+opened on. A **student's** (`?project`) follows, and offers the way back once
+moved off the presenter's slide.
+
+A device that joins catches up without moving anyone. Copies of the ink are
+merged, so strokes drawn while two devices were out of touch all survive; ink
+goes only when one of them rubs it out.
+
+The page has to be given its credentials, as `window.__multiplex = { role:
+'presenter', token }`; following takes none. Without either, the deck opens no
+socket and contacts no server. The setting is not under `multiplex` because
+Quarto reserves that key for its own plugin.
 
 ## Layout
 

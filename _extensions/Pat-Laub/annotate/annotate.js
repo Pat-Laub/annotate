@@ -152,6 +152,7 @@
   // keeps them, packed the same way and beside the rest, so a lecture exports
   // as what happened rather than as what survived.
   var ERASED_STORE = 'reveal-ink-erased-v7:' + location.pathname;
+  var GONE_STORE = 'reveal-ink-gone-v7:' + location.pathname;
 
   // Which end of a multiplexed deck this is. The role is stored per device by a sign-in
   // page and read from the same localStorage keys the
@@ -159,9 +160,9 @@
   // 'viewer'. See the multiplexing section below.
   //
   // Every window takes what the multiplex plugin hands it, whatever this says.
-  // What this decides is what a window puts back: a viewer is a screen being
-  // watched -- the projector, or a second window of this browser shown on one --
-  // and it draws nothing, keeps nothing and sends nothing of its own.
+  // What this decides is what a window puts back: a viewer is a student's, or a
+  // second window of this browser shown on a projector, and it keeps nothing and
+  // sends nothing of its own.
   var MUX = (function () {
     // `?project` says so per window rather than per device, which the stored
     // role below cannot: both windows of one browser share that localStorage.
@@ -256,6 +257,12 @@
   var hovers = 0;            // consecutive hovering mouse moves; see hover()
   var sessionStarted = Date.now();
   var erased = MUX === 'viewer' ? {} : readInk(ERASED_STORE);   // slide key -> strokes rubbed out, in the order they went
+  // Names (see inkKey) of the ink that has been taken away, on whichever device.
+  // Copies of a deck's ink are merged, and this is what keeps a device that
+  // missed the erasing from putting it all back.
+  var gone = {};
+  if (MUX !== 'viewer') (storedJson(GONE_STORE) || []).forEach(function (name) { gone[name] = 1; });
+  var touched = {};       // slide key -> its ink, as JSON, before the edit in hand
   var lastRub = null;     // the erase an undo would reverse, so a misfire can be marked as one
   var laser = false;         // the mouse leaves a fading trail; see the laser section
   var laserT0 = 0, laserLast = 0;  // when the sweep in hand began, and last moved
@@ -536,25 +543,55 @@
   function snapshot(key) {
     lastRub = null;   // whatever is happening now, it is not undoing that erase
     key = key || slideKey();
-    pushUndo(key);
+    touch(key, pushUndo(key));
     redos[key] = [];
   }
 
-  function pushUndo(key) {
-    var stack = undos[key] = undos[key] || [];
-    stack.push(JSON.stringify(ink[key] || []));
-    if (stack.length > UNDO_DEPTH) stack.shift();
+  function inkKey(s) { return AnnotationCodec.inkKey(s); }
+
+  function touch(key, before) { if (!touched[key]) touched[key] = before; }
+
+  // Work out what the edit in hand took away. Ink that has moved or changed
+  // goes by a new name, so the old one has gone. Ink an undo has put back needs
+  // a new name as well, since every device has the old one down as gone.
+  function settle() {
+    Object.keys(touched).forEach(function (key) {
+      var here = {};
+      (ink[key] || []).forEach(function (s) {
+        while (gone[inkKey(s)]) s.r = (s.r || 0) + 1;
+        here[inkKey(s)] = 1;
+      });
+      JSON.parse(touched[key]).forEach(function (s) {
+        var name = inkKey(s);
+        if (!here[name]) gone[name] = 1;
+      });
+    });
+    touched = {};
   }
+
+  function pushUndo(key) {
+    var stack = undos[key] = undos[key] || [], now = JSON.stringify(ink[key] || []);
+    stack.push(now);
+    if (stack.length > UNDO_DEPTH) stack.shift();
+    return now;
+  }
+
+  // Before ink arrives from another device: undo here reaches the last change
+  // made anywhere, rather than throwing that ink away with an older one.
+  function pushArrival(key) { pushUndo(key); redos[key] = []; }
 
   // Undo and redo are the same move in opposite directions.
   function step(from, to) {
+    if (live) finishGesture();
     var key = slideKey();
     if (!from[key] || !from[key].length) return;
     if (from === undos && lastRub && lastRub.key === key) {
       lastRub.records.forEach(function (rec) { rec.x.u = 1; });
       lastRub = null;
     }
-    (to[key] = to[key] || []).push(JSON.stringify(ink[key] || []));
+    var now = JSON.stringify(ink[key] || []);
+    touch(key, now);
+    (to[key] = to[key] || []).push(now);
     ink[key] = JSON.parse(from[key].pop());
     render();
     saveAndSend();
@@ -582,10 +619,11 @@
     if (activePointer !== null) finishGesture();
     if (editing) finishText(true);
     var key = slideKey();
+    touch(key, JSON.stringify(ink[key] || []));
     delete ink[key];
     delete undos[key];
     delete redos[key];
-    save();
+    saveAndSend();
     AnnotatePages.removeCurrent();
     sync();
   }
@@ -707,6 +745,7 @@
       try {
         localStorage.setItem(STORE, JSON.stringify(AnnotationCodec.packInk(kept())));
         localStorage.setItem(ERASED_STORE, JSON.stringify(AnnotationCodec.packInk(erased)));
+        localStorage.setItem(GONE_STORE, JSON.stringify(Object.keys(gone)));
       } catch (e) {
         full = isFull(e);
       }
@@ -718,14 +757,25 @@
 
   // How every edit ends that is not a stroke being drawn.
   function saveAndSend() {
+    settle();
     save();
     sendAll();
   }
 
+  // Everything but a stroke still being drawn, here or elsewhere: half of one
+  // would count as different ink from the whole.
   function kept() {
     var out = {};
-    Object.keys(ink).forEach(function (k) { if (ink[k].length) out[k] = ink[k]; });
+    Object.keys(ink).forEach(function (k) {
+      var whole = ink[k].filter(function (s) { return !unfinished(s); });
+      if (whole.length) out[k] = whole;
+    });
     return out;
+  }
+
+  function unfinished(s) {
+    return !!live && live.stroke === s ||
+      Object.keys(incoming).some(function (id) { return incoming[id].stroke === s; });
   }
 
   // Whether a drag of any kind is in progress. A new kind has to be added here,
@@ -828,7 +878,9 @@
         alert('This annotation file uses an unsupported format.');
         return;
       }
+      Object.keys(ink).forEach(function (key) { touch(key, JSON.stringify(ink[key])); });
       ink = AnnotationCodec.unpackInk(data.ink);
+      Object.keys(ink).forEach(function (key) { touch(key, '[]'); });
       if (window.AnnotatePages) {
         if (Array.isArray(data.pageIds)) AnnotatePages.ensureIds(data.pageIds);
         AnnotatePages.ensureForKeys(Object.keys(ink));
@@ -1241,7 +1293,8 @@
   // translating for a viewer of another size: the model itself travels, and a
   // viewer is this file with its input coming down a wire.
 
-  var strokeId = 0;    // presenter side: names the stroke being drawn
+  // Names the stroke being drawn, apart from those of any other device.
+  var strokeId = Math.floor(Math.random() * 1e12);
   // More than one short stroke can still be inside the playback delay at once.
   // Keep their clocks and queues separate: a single `incoming` slot made a new
   // start replace the preceding stroke before its queued end reached a frame,
@@ -1304,19 +1357,58 @@
   // land a twentieth of a page unit away, which is the precision localStorage
   // has always given the presenter's own reload.
   function sendAll() {
-    send({ a: 'all', ink: AnnotationCodec.packInk(kept()), d: playDelay });
+    send({ a: 'all', ink: AnnotationCodec.packInk(kept()), gone: Object.keys(gone), d: playDelay });
+  }
+
+  var waiting = [];  // messages held until the pen is lifted
+  // A window that joins halfway through a stroke has missed the start of it, so
+  // it is answered once the stroke is whole.
+  var owed = false;
+  function welcome() {
+    if (live) owed = true;
+    else sendAll();
+  }
+
+  // Another device's copy of the ink is added to this one rather than taking its
+  // place, so whatever each drew while they were apart survives. Only ink that
+  // one of them has taken away goes.
+  function merge(theirs, theirGone) {
+    var changed = false;
+    theirGone.forEach(function (name) { gone[name] = 1; });
+    Object.keys(Object.assign({}, ink, theirs)).forEach(function (key) {
+      var here = ink[key] || [], names = {};
+      var next = here.filter(function (s) {
+        if (unfinished(s)) return true;
+        var name = inkKey(s);
+        names[name] = 1;
+        return !gone[name];
+      });
+      var same = next.length === here.length;
+      (theirs[key] || []).forEach(function (s) {
+        var name = inkKey(s);
+        if (names[name] || gone[name]) return;
+        names[name] = 1;
+        same = false;
+        next.push(s);
+      });
+      if (same) return;
+      pushArrival(key);
+      ink[key] = next;
+      changed = true;
+    });
+    if (changed) render();
   }
 
   // Whether this window applies what arrives is the transport's business, not
   // this file's: it is handed the messages meant for it and no others.
   function receive(msg, local) {
     if (!msg) return;
+    // These redraw the slide, which would cut short whatever the pen is doing.
+    if ((msg.a === 'all' || msg.a === 'rub') && gesturing()) { waiting.push([msg, local]); return; }
     if (msg.a === 'all') {
-      ink = AnnotationCodec.unpackInk(msg.ink || {});
-      if (!local && DELAYS.indexOf(msg.d) >= 0) playDelay = msg.d;
-      undos = {}; redos = {};  // these describe ink that is no longer here
-      incoming = {};           // and neither are the strokes these would extend
-      render();
+      flush();
+      merge(AnnotationCodec.unpackInk(msg.ink || {}), msg.gone || []);
+      if (!local && MUX === 'viewer' && DELAYS.indexOf(msg.d) >= 0) playDelay = msg.d;
     } else if (msg.a === 'delay') {
       if (!local && DELAYS.indexOf(msg.d) >= 0) { playDelay = msg.d; sync(); }
     } else if (msg.a === 'start') {
@@ -1328,27 +1420,25 @@
       // it was started rather than when word of it arrived.
       arrival.waiting = [ { p: msg.s.p, d: 0 } ];
       msg.s.p = [];
+      pushArrival(msg.k);
       (ink[msg.k] = ink[msg.k] || []).push(msg.s);
       play(arrival);
     } else if (msg.a === 'rub') {
-      var list = ink[msg.k] || [];
-      var doomed = (msg.m || []).map(function (i) { return list[i]; });
+      flush();
+      pushArrival(msg.k);
       var rubbing = incoming[msg.i];
-      if (rubbing) { doomed.push(rubbing.stroke); delete incoming[msg.i]; }
-      ink[msg.k] = list.filter(function (s) { return doomed.indexOf(s) === -1; });
-      // A stroke can still have points queued against the playback delay. Left
-      // alone, the frame that drains them paints it back after this render has
-      // taken it away, and it sits there as a ghost until the next full state.
-      Object.keys(incoming).forEach(function (id) {
-        if (doomed.indexOf(incoming[id].stroke) >= 0) delete incoming[id];
+      delete incoming[msg.i];
+      msg.m.forEach(function (name) { gone[name] = 1; });
+      ink[msg.k] = (ink[msg.k] || []).filter(function (s) {
+        return !(rubbing && rubbing.stroke === s) && (unfinished(s) || !gone[inkKey(s)]);
       });
       render();
     } else if (msg.a === 'mark') {
-      var here = ink[msg.k] || [];
-      msg.m.forEach(function (i) {
-        if (!here[i]) return;
-        fading.add(here[i]);
-        fade(here[i]);
+      flush();
+      (ink[msg.k] || []).forEach(function (s) {
+        if (msg.m.indexOf(inkKey(s)) < 0) return;
+        fading.add(s);
+        fade(s);
       });
       var scribbling = incoming[msg.i];
       if (scribbling) {
@@ -1372,23 +1462,32 @@
     if (arrival.tracing) return;
     arrival.tracing = requestAnimationFrame(function () {
       arrival.tracing = 0;
-      // A full-state sync may have superseded this scheduled frame.
+      // Something else may have finished with this stroke since.
       if (incoming[arrival.id] !== arrival) return;
-      var due = arrival.immediate ? Infinity : now() - arrival.origin;
-      var drawn = false, last = false;
-      while (arrival.waiting.length && arrival.waiting[0].d <= due) {
-        var packet = arrival.waiting.shift();
-        if (packet.x) arrival.stroke.p.length -= packet.x;
-        if (packet.p && packet.p.length) {
-          for (var n = 0; n < packet.p.length; n++) arrival.stroke.p.push(packet.p[n]);
-        }
-        last = last || !!packet.last;
-        drawn = true;
-      }
-      if (drawn) paint(arrival, !last);
-      if (last) { delete incoming[arrival.id]; return; }
+      take(arrival, arrival.immediate ? Infinity : now() - arrival.origin);
       if (arrival.waiting.length) play(arrival);
     });
+  }
+
+  function take(arrival, due) {
+    var drawn = false, last = false;
+    while (arrival.waiting.length && arrival.waiting[0].d <= due) {
+      var packet = arrival.waiting.shift();
+      if (packet.x) arrival.stroke.p.length -= packet.x;
+      if (packet.p && packet.p.length) {
+        for (var n = 0; n < packet.p.length; n++) arrival.stroke.p.push(packet.p[n]);
+      }
+      last = last || !!packet.last;
+      drawn = true;
+    }
+    if (drawn) paint(arrival, !last);
+    if (last) delete incoming[arrival.id];
+  }
+
+  // Strokes are named by all their points, so before any can be told apart the
+  // ones still waiting on the playback delay have to be drawn.
+  function flush() {
+    Object.keys(incoming).forEach(function (id) { take(incoming[id], Infinity); });
   }
 
   // Once a frame, and not once a packet: the outline is built from the whole
@@ -2063,11 +2162,15 @@
         live.trail.close();  // one path for the whole stroke, tapered end and all
         send({ a: 'end', i: live.id, d: since(live) });
         live = null;
+        touched = {};  // new ink takes nothing away
         save();
       }
     }
     // Whatever the eraser was borrowed from is picked back up on release.
     if (held) { tool = held; held = null; sync(); }
+    waiting.splice(0).forEach(function (args) { receive.apply(null, args); });
+    if (owed) sendAll();
+    owed = false;
   }
 
   function up(e) {
@@ -2092,14 +2195,12 @@
     scribbleTargets(live.stroke).forEach(function (s) {
       if (marked.indexOf(s) !== -1) return;
       marked.push(s);
-      fresh.push(strokes().indexOf(s));
+      fresh.push(inkKey(s));
       fade(s);
     });
     if (!marked.length) return;
-    // A viewer is drawing the same stroke from the same points, in the same
-    // order, so the ink it is about to lose can be named by position. Without
-    // this the ink simply vanishes there while the presenter has watched it
-    // fade for a second first.
+    // Without this the ink simply vanishes on the other screens, while this one
+    // has watched it fade for a second first.
     if (fresh.length) send({ a: 'mark', i: live.id, k: slideKey(), m: fresh });
     if (armed) return;
     armed = true;
@@ -2151,12 +2252,10 @@
     var key = slideKey(), here = strokes();
     var gone = live ? marked.concat([live.stroke]) : marked;
     if (live) pushUndo(key);
-    // A viewer holds the same strokes in the same order, so what goes can be
-    // named by position rather than by restating the deck -- the same way the
+    // What goes is named rather than the whole deck restated, the same way the
     // scribble's `mark` names what it is about to take. The scribble stroke
     // itself is still on its way there, so it goes by the id it arrived under.
-    var m = marked.map(function (s) { return here.indexOf(s); })
-      .filter(function (i) { return i >= 0; });
+    var m = marked.map(inkKey);
     var scribbled = live ? live.id : null;
     // `u` is filled in by the undo below. A scribble that is undone straight
     // away is a false positive, stated as one by the person who saw it happen.
@@ -2177,6 +2276,7 @@
     armed = false;
     marked = [];
     render();  // takes the faded paths away along with the strokes they showed
+    settle();
     save();
     send({ a: 'rub', k: key, m: m, i: scribbled });
   }
@@ -3009,14 +3109,15 @@
 
     // Every window shows what the transport hands it. Every window but a viewer
     // is also told when one joins, and answers with the ink drawn before it
-    // arrived -- and asks that question itself, now, because the transport
-    // asked it while this file was still waiting for reveal, and an answer
-    // nothing was listening for is an answer lost.
+    // arrived. Now that this one is listening, the transport can ask the same.
     document.addEventListener('received', function (e) { receive(e.content, e.local); });
-    if (MUX !== 'viewer') document.addEventListener('welcome', sendAll);
+    if (MUX !== 'viewer') document.addEventListener('welcome', welcome);
     document.dispatchEvent(new CustomEvent('rejoin'));
 
     Reveal.on('slidechanged', function () {
+      // Moved on from another device, with the pen down here: what a scribble or
+      // the eraser had marked is on the slide just left, and stays.
+      if (live || erasing) { marked = []; finishGesture(); }
       if (editing) finishText(true);
       render();
       reclip();

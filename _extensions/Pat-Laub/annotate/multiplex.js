@@ -1,10 +1,11 @@
-// reveal.js multiplexing, driven by what this *device* was told to be rather
-// than by the URL: multiplex-login.html on the course site stores a role and a
-// token in localStorage, and every deck on that origin then picks them up. So
-// the presenting iPad and the projector Mac each open the ordinary deck link and
-// are already in the right role, with no ids or secrets to carry around.
+// reveal.js multiplexing: several devices showing one deck in step.
 //
-// With no role stored this contacts no server at all, which is how the published
+// There are two views. A presenter's can change what everyone sees -- the
+// slide, the overview, the ink -- and any number can be open at once, all
+// keeping in step. A student's (`?project`) only follows: it needs no sign-in,
+// and one moved by hand stops following until it is asked to return.
+//
+// With neither, this contacts no server at all, which is how the published
 // decks stay ordinary. Inside the revealjs-presenter iPad app it also talks on a
 // BroadcastChannel, which the app bridges between its two web views. Ordinary
 // browser tabs stay out of it, so two tabs of one deck sit on different slides.
@@ -34,23 +35,13 @@ window.RevealMultiplex = {
 			'overviewhidden', 'paused', 'resumed' ];
 
 		/* ------------------------------ the role ------------------------------ */
-		// One pair of words covers both transports below: a presenter drives, an
-		// audience follows, and a follower puts nothing out on either of them.
+		// The course site hands the lecturer's session its credentials in the page
+		// itself, on `?present`: no login page, no 180-day token sitting in a
+		// browser, and nothing to have set up on the right device beforehand. The
+		// localStorage pair is the older path and still works.
 		//
-		// The course site hands a staff session its credentials in the page
-		// itself, on `?present` or `?project`: no login page, no 180-day token
-		// sitting in a browser, and nothing to have set up on the right device
-		// beforehand. The localStorage pair is the older path and still works,
-		// which is what keeps the published decks and the login page usable until
-		// the new site is the only way in.
-		//
-		// `?project` is the site's word for the screen being watched, and it means
-		// the same typed by hand on a deck this device has no credentials for:
-		// that window follows and puts nothing out. Signed in, it follows the
-		// relay too, which is the projector in the theatre; otherwise it follows
-		// the windows beside it, which is a second window of this browser dragged
-		// onto a monitor -- the channel reaches it there, and there is nothing to
-		// sign in to.
+		// `?project` is the student's view, and wins over any credentials: it
+		// follows and puts nothing out.
 		var projected = false;
 		try { projected = new URLSearchParams( location.search ).has( 'project' ); } catch ( e ) {}
 
@@ -75,67 +66,89 @@ window.RevealMultiplex = {
 		// than written on, whichever way it was told so.
 		if ( role === 'audience' ) document.documentElement.classList.add( 'multiplex-audience' );
 
-		// Annotate and Display are the same deck with the same chrome, and the
-		// only way to tell them apart is to draw on one. On the iPad that makes
-		// a Display window indistinguishable from a Pencil that has stopped
-		// working. Each window says what it is as it opens and then goes away
-		// again: a projected screen is not to carry a permanent caption.
-		if ( role ) sayMode( role === 'presenter' ? 'Annotate \u2014 you are presenting'
-			: 'Display \u2014 following the presenter' );
+		// The two views look alike, so each window says which it is as it opens and
+		// then goes away again: a projected screen is not to carry a permanent
+		// caption.
+		if ( role ) sayMode( role === 'presenter' ? 'Presenting' : 'Following the presenter' );
 
-		// Whether a message about the wrong deck is worth saying out loud. On a
-		// projected screen it is; on someone's second tab it would only be a
-		// caption appearing every time they moved in the first one.
-		var announce = role === 'audience';
+		/* ------------------------------ in step ------------------------------- */
+		// Every message says when the slide it carries was chosen, and a window
+		// moves only for a later choice than the one it is showing. So a device
+		// that has just joined can say where it is without moving anybody: until
+		// someone changes slide the one opened first counts as latest, and a
+		// student's window has chosen nothing.
+		var at = role === 'audience' ? -Infinity : -Date.now();
+
+		// Set while a message is being applied, because applying one moves this
+		// deck, and moving this deck is what sends messages. Without it a slide
+		// change comes back as an echo a moment after the next one, and the two
+		// windows walk backwards over each other.
+		var applying = false;
+
+		var transports = [], questions = [], replyTo;
+
+		// Announce what this window shows, on every transport it has.
+		function say( evt ) {
+			if ( applying ) return;
+			var message = { state: deck.getState(), path: path, at: at, to: replyTo, content: ( evt || {} ).content };
+			transports.forEach( function ( send ) { send( message ); } );
+		}
+
+		// Announce all of it: annotate.js answers 'welcome' with the deck's ink.
+		// `to` is the window that asked, if one did.
+		function tell( to ) {
+			replyTo = to;
+			document.dispatchEvent( new CustomEvent( 'welcome' ) );
+			say();
+			replyTo = undefined;
+		}
+
+		// On opening and on reconnecting: ask what the others are showing, and say
+		// what is here. annotate.js has this done again, as 'rejoin', once it is
+		// ready for the answer.
+		function join() {
+			if ( !deck.isReady() ) return;
+			questions.forEach( function ( ask ) { ask(); } );
+			if ( role !== 'audience' ) tell();
+		}
+		document.addEventListener( 'rejoin', join );
+
+		if ( role !== 'audience' ) {
+			// Once the deck is ready: opening it is not choosing a slide.
+			whenReady( function () {
+				EVENTS.forEach( function ( name ) {
+					deck.on( name, function () {
+						// Later than whatever it follows, even if that device's clock is fast.
+						if ( !applying ) at = Math.max( Date.now(), at + 1 ) + Math.random();
+						say();
+					} );
+				} );
+			} );
+			document.addEventListener( 'send', say );
+		}
+
+		function take( message, local ) {
+			applying = true;
+			try { apply( message, local ); } finally { applying = false; }
+		}
 
 		/* ----------------------- the window next to this one ------------------ */
 		// The revealjs-presenter app's two web views need no relay between them:
 		// its bridge stands in for BroadcastChannel and sets __mpxBridgeInstalled.
 		// A deck with no role given to it both talks and listens, so whichever one
 		// you touch is the one that leads and there is nothing to set up.
-
-		// Set while a message off the channel is being applied, because applying one
-		// moves this deck, and moving this deck is what sends messages. Without it a
-		// slide change comes back as an echo a moment after the next one, and the
-		// two windows walk backwards over each other.
-		var applying = false;
-
 		var channel = null;
 		try { if ( window.__mpxBridgeInstalled && window.BroadcastChannel ) channel = new BroadcastChannel( 'reveal-multiplex' ); } catch ( e ) {}
 
 		if ( channel ) {
-			// Costs nothing when nothing is listening: postMessage into a channel with
-			// no other window on it is a few hundred bytes dropped on the floor, which
-			// is cheaper than keeping track of whether a second window exists.
-			var broadcast = function ( evt ) {
-				if ( applying ) return;
-				channel.postMessage( { state: deck.getState(), path: path, content: ( evt || {} ).content } );
-			};
-
+			transports.push( function ( message ) { channel.postMessage( message ); } );
+			questions.push( function () { channel.postMessage( { sync: true } ); } );
 			channel.onmessage = function ( e ) {
 				if ( !e.data ) return;
-				if ( e.data.sync ) {
-					if ( role === 'audience' ) return;   // a follower has nothing of its own to answer with
-					document.dispatchEvent( new CustomEvent( 'welcome' ) );
-					broadcast();
-					return;
-				}
-				applying = true;
-				try { apply( e.data, true ); } finally { applying = false; }
+				if ( !e.data.sync ) take( e.data, true );
+				else if ( role !== 'audience' ) tell( true );
 			};
-
-			// A window that has just opened asks rather than tells: it adopts the
-			// slide and the ink the others are showing, instead of dragging them all
-			// back to whatever it happened to load on. Asked again by annotate.js
-			// once that has a listener up, since the first answer arrives early.
-			var hello = function () { channel.postMessage( { sync: true } ); };
-			hello();
-			document.addEventListener( 'rejoin', hello );
-
-			if ( role !== 'audience' ) {
-				EVENTS.forEach( function ( name ) { deck.on( name, broadcast ); } );
-				document.addEventListener( 'send', broadcast );
-			}
+			whenReady( join );
 		}
 
 		/* -------------------- browsing away from the presenter ---------------- */
@@ -214,12 +227,14 @@ window.RevealMultiplex = {
 			missed = null;
 			// Nothing was missed if the presenter has not moved since, and this
 			// window is then sitting on a slide it chose by hand: ask.
+			at = -Infinity;
 			document.dispatchEvent( new CustomEvent( 'rejoin' ) );
 		}
 
 		/* ----------------------------- the relay ------------------------------ */
 
-		if ( !token ) return;                 // nothing to sign in with: this deck talks to its own browser and no further
+		// A second window in the iPad app hears all of it from the first.
+		if ( role === 'audience' ? channel : !token ) return;
 
 		var debug = false;
 		try { debug = !!localStorage.getItem( 'multiplex-debug' ); } catch ( e ) {}
@@ -228,69 +243,33 @@ window.RevealMultiplex = {
 		var server = handed.server || config.server || window.RevealMultiplex.server;
 		if ( !server ) return;
 		var socket = io.connect( server, {
-			query: { token: token, role: role },
+			query: token ? { token: token, role: role } : {},
 			transports: [ 'websocket', 'polling' ]
 		} );
 
 		socket.on( 'error', function ( err ) {
-			// The token was rejected (expired, or the password has changed).
+			// The token was rejected (expired, or the secret has changed).
 			if ( String( err ).indexOf( 'unauthorized' ) >= 0 ) notice( 'Multiplex sign-in expired' );
 		} );
 
+		questions.push( function () { socket.emit( 'sync' ); } );
+		socket.on( 'connect', join );
+
+		socket.on( 'state', function ( message ) {
+			// Another presenter is timing the trip there and back.
+			if ( message && message.probe ) {
+				if ( role === 'presenter' && !message.echo ) socket.emit( 'state', { probe: message.probe, echo: true } );
+				return;
+			}
+			take( message, false );
+			if ( channel ) channel.postMessage( message );
+		} );
+
 		if ( role === 'presenter' ) {
-			var post = function ( evt ) {
-				if ( applying ) return;   // the window this came from has already sent it
-				socket.emit( 'state', {
-					state: deck.getState(),
-					path: path,
-					content: ( evt || {} ).content
-				} );
-			};
-
-			EVENTS.forEach( function ( name ) { deck.on( name, post ); } );
-			// Custom events broadcast by the rest of the deck (annotate.js).
-			document.addEventListener( 'send', post );
-
-			if ( document.readyState === 'complete' ) post();
-			else window.addEventListener( 'load', post );
-
-			// An audience view that joined late has missed every event so far.
-			// Resend the state, and let annotate.js resend the whole deck's ink:
-			// its 'welcome' handler answers with a full-state message.
-			socket.on( 'sync', function () {
-				document.dispatchEvent( new CustomEvent( 'welcome' ) );
-				post();
-			} );
-
+			transports.push( function ( message ) { socket.emit( 'state', message ); } );
+			socket.on( 'sync', tell );
 			// Latency readout, on the presenting device only (see probe() below).
-			if ( debug ) probe( socket, post );
-
-		} else {
-			var ask = function () { socket.emit( 'sync' ); };
-			socket.on( 'connect', ask );
-			document.addEventListener( 'rejoin', ask );
-
-			// Echo the presenter's latency probes back, so it can measure the round
-			// trip. Deliberately NOT behind the debug flag: that flag belongs to
-			// the device doing the measuring, and requiring it at both ends only
-			// means a silent "latency …" that never resolves. Costs nothing when
-			// nobody is probing -- the second socket is opened on the first probe
-			// and not before. It declares itself a presenter because the relay
-			// only forwards `state` from that role; this device holds a valid
-			// token, so it is entitled to, and it sends nothing else on it.
-			var echo = null;
-			socket.on( 'state', function ( m ) {
-				if ( !m || !m.probe || m.echo ) return;
-				if ( !echo ) {
-					echo = io.connect( server, {
-						query: { token: token, role: 'presenter' },
-						transports: [ 'websocket', 'polling' ]
-					} );
-				}
-				echo.emit( 'state', { probe: m.probe, echo: true } );
-			} );
-
-			socket.on( 'state', function ( message ) { apply( message, false ); } );
+			if ( debug ) probe( socket );
 		}
 
 		/* ---------------------------- following ------------------------------- */
@@ -298,14 +277,14 @@ window.RevealMultiplex = {
 		// here: `local` says it came over the channel, and travelled no further
 		// than this device.
 		function apply( message, local ) {
-			if ( !message ) return;
-			if ( message.path && message.path !== path ) {
-				if ( announce ) notice( 'Presenter is on ' + deckName( message.path ) );
-				return;
+			if ( !message || message.path !== path ) return;
+			if ( message.at > at ) {
+				at = message.at;
+				if ( detached ) missed = message.state;
+				else place( message.state );
+			} else if ( message.to && message.at < at && ( message.content || {} ).a !== 'all' ) {
+				return;   // an answer from a window further behind than this one; ink is merged, so still wanted
 			}
-			clearNotice();
-			if ( detached ) missed = message.state || missed;
-			else place( message.state );
 			if ( message.content ) {
 				var event = new CustomEvent( 'received' );
 				event.content = message.content;
@@ -317,8 +296,7 @@ window.RevealMultiplex = {
 		// Moving this deck is what sends messages and, on a window that is only
 		// watching, what detaches it -- so every move made on this deck's
 		// behalf goes through here, saying so while it happens. Saved and
-		// restored rather than cleared: the channel already sets it around the
-		// whole of apply().
+		// restored rather than cleared: take() sets it around the whole of apply().
 		function place( state ) {
 			if ( !state || !moved( state ) ) return;
 			var was = applying;
@@ -335,9 +313,6 @@ window.RevealMultiplex = {
 		// spent arriving again on the slide we had not left, and the ink comes
 		// through a long way behind the pen. Reading the state back costs nothing
 		// by comparison, so ask before telling.
-		//
-		// Asking the deck rather than remembering what we last applied also means
-		// a window that has been moved by hand is put back by the next message.
 		function moved( state ) {
 			var here = deck.getState();
 			return state.indexh !== here.indexh || state.indexv !== here.indexv ||
@@ -346,14 +321,13 @@ window.RevealMultiplex = {
 		}
 
 		/* --------------------------- latency readout --------------------------- */
-		// How long the audience takes to see what you just did. Measured as a
-		// round trip -- presenter to relay to audience, and back the same way --
+		// How long another device takes to see what you just did. Measured as a
+		// round trip -- here to the relay to a second presenter, and back --
 		// so it needs no agreement between the two devices' clocks, which would
 		// otherwise swamp a number this small. One way is about half of it.
 		//
-		// Shown only on the presenting device, and only when the login page's
-		// "show latency" box is ticked: the audience screen is projected.
-		function probe( socket, post ) {
+		// Shown only where `multiplex-debug` has been set in localStorage.
+		function probe( socket ) {
 			var pending = null, samples = [];
 
 			var pill = document.createElement( 'div' );
@@ -405,14 +379,9 @@ window.RevealMultiplex = {
 				box.className = 'multiplex-notice';
 				layer().appendChild( box );
 			}
-			if ( box.textContent === text && box.style.display === 'block' ) return;
 			box.textContent = text;
 			box.style.display = 'block';
 			wake();
-		}
-		function clearNotice() { if ( box ) box.style.display = 'none'; }
-		function deckName( p ) {
-			return decodeURIComponent( p.split( '/' ).pop() || '' ).replace( /\.slides\.html$/, '' );
 		}
 	}
 };

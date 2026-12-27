@@ -131,21 +131,34 @@
   // not touched -- it is the live ink the deck is still drawing on.
   function packInk(ink) {
     var out = {};
-    Object.keys(ink || {}).forEach(function (key) {
-      out[key] = (ink[key] || []).map(function (annotation) {
-        if (isText(annotation)) return annotation;
-        var packed = {}, name;
-        for (name in annotation) if (name !== 'p') packed[name] = annotation[name];
-        try {
-          packed.b = packPoints(annotation.p);
-        } catch (e) {
-          if (!(e instanceof Unencodable)) throw e;
-          return annotation;   // stored plain; unpackInk reads it back as it is
-        }
-        return packed;
-      });
-    });
+    Object.keys(ink || {}).forEach(function (key) { out[key] = (ink[key] || []).map(pack); });
     return out;
+  }
+
+  function pack(annotation) {
+    if (isText(annotation)) return annotation;
+    var packed = {}, name;
+    for (name in annotation) if (name !== 'p') packed[name] = annotation[name];
+    try {
+      packed.b = packPoints(annotation.p);
+    } catch (e) {
+      if (!(e instanceof Unencodable)) throw e;
+      return annotation;   // stored plain; unpackInk reads it back as it is
+    }
+    return packed;
+  }
+
+  // The name an annotation goes by on every device: a 53-bit hash (cyrb53) of
+  // how it is written down, so ink saved before there were names has them too.
+  function inkKey(annotation) {
+    var text = JSON.stringify(pack(annotation)), a = 0xdeadbeef, b = 0x41c6ce57;
+    for (var i = 0; i < text.length; i++) {
+      a = Math.imul(a ^ text.charCodeAt(i), 2654435761);
+      b = Math.imul(b ^ text.charCodeAt(i), 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return ((b & 0x1fffff) * 4294967296 + (a >>> 0)).toString(36);
   }
 
   function unpackInk(packed) {
@@ -168,6 +181,7 @@
     packPoints: packPoints,
     unpackPoints: unpackPoints,
     packInk: packInk,
-    unpackInk: unpackInk
+    unpackInk: unpackInk,
+    inkKey: inkKey
   };
 });
