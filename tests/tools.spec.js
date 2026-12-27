@@ -230,7 +230,7 @@ test('a tap on reveal\'s arrow reaches it through the ink surface', async ({ pag
   await expect(paths(page)).toHaveCount(0);
 });
 
-test('ruled guides are on by default, at the middle of the spacing range', async ({ page }) => {
+test('ruled guides are off by default, and come on at the middle of the spacing range', async ({ page }) => {
   await openPad(page);
   await openMore(page);
 
@@ -242,8 +242,13 @@ test('ruled guides are on by default, at the middle of the spacing range', async
     farther: document.querySelector('.ink-panel [data-act="rules-farther"]').disabled
   }));
 
+  const before = await state();
+  expect(before.active, 'the guides started on').toBe(false);
+  expect(before.hidden).toBe(true);
+
+  await act(page, 'rules').click();
   const s = await state();
-  expect(s.active, 'the guides did not start on').toBe(true);
+  expect(s.active).toBe(true);
   expect(s.hidden).toBe(false);
   expect(s.label).toBe('Rule spacing: 92 slide units');
   expect(s.closer, 'the default sits at the closest spacing').toBe(false);
