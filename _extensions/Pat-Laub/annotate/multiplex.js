@@ -85,12 +85,14 @@ window.RevealMultiplex = {
 		// windows walk backwards over each other.
 		var applying = false;
 
-		var transports = [], questions = [], replyTo;
+		var transports = [], questions = [], replyTo, joining = false;
 
 		// Announce what this window shows, on every transport it has.
 		function say( evt ) {
-			if ( applying ) return;
-			var message = { state: deck.getState(), path: path, at: at, to: replyTo, content: ( evt || {} ).content };
+			var content = ( evt || {} ).content;
+			// Ink is merged. Anything else would reset what the others are showing.
+			if ( applying || ( joining && content && content.a !== 'all' ) ) return;
+			var message = { state: deck.getState(), path: path, at: at, to: replyTo, content: content };
 			transports.forEach( function ( send ) { send( message ); } );
 		}
 
@@ -109,7 +111,9 @@ window.RevealMultiplex = {
 		function join() {
 			if ( !deck.isReady() ) return;
 			questions.forEach( function ( ask ) { ask(); } );
+			joining = true;
 			if ( role !== 'audience' ) tell();
+			joining = false;
 		}
 		document.addEventListener( 'rejoin', join );
 
