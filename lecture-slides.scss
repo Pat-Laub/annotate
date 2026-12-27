@@ -169,6 +169,7 @@ html:not(.print-pdf) .reveal:not(.overview):not(.reveal-scroll) .slides section:
   position: fixed !important;
   // A little under body copy.
   font-size: 16px !important;
+  padding: (5px / 3);
   background: none;
 }
 
