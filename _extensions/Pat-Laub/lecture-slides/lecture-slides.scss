@@ -62,6 +62,7 @@ body {
   inset: 0;
   overflow: hidden;
   background: #000;
+  touch-action: manipulation;  // no double-tap zoom, which iOS adds to a page wider than the screen
 }
 
 .deck-stage {
@@ -121,6 +122,11 @@ body {
 
 .reveal:not(.overview) .slides {
   clip-path: inset(-#{$content-top} -0.5em -#{$content-bottom} -0.5em);
+}
+
+// Reveal's `will-change` has a phone hold every fragment as a picture, shown or not.
+.reveal .fragment:not(.custom) {
+  will-change: auto;
 }
 
 // Opacity alone leaves neighbouring slides in the browser's text selection.
@@ -672,7 +678,12 @@ html:not(.reveal-print) .reveal .slides section:not(.stack) > .footer {
 //
 // Inside the shell rather than the body so it survives fullscreen, which
 // deck-stage.html requests on the shell.
-$thumb-width: clamp(140px, 17vw, 260px);
+//
+// deck-stage.html gives a phone's page several pixels to each of these.
+@function screen-px($n) {
+  @return calc(#{$n} * var(--screen-px, 1px));
+}
+$thumb-width: clamp(#{screen-px(140)}, 17vw, #{screen-px(260)});
 
 .deck-thumbs {
   position: absolute;
@@ -697,7 +708,7 @@ $thumb-width: clamp(140px, 17vw, 260px);
   // auto-fitted: a column has to stay a column even when it is one slide tall.
   grid-auto-columns: #{$thumb-width};
   grid-auto-rows: max-content;
-  gap: 18px;
+  gap: screen-px(18);
   justify-content: start;
   align-content: start;
   width: max-content;
@@ -711,7 +722,7 @@ $thumb-width: clamp(140px, 17vw, 260px);
   display: block;
   padding: 0;
   border: 0;
-  outline: 1px solid rgba($mainColor, 0.22);
+  outline: screen-px(1) solid rgba($mainColor, 0.22);
   background: $body-bg;
   cursor: pointer;
 
@@ -723,16 +734,16 @@ $thumb-width: clamp(140px, 17vw, 260px);
 }
 
 .deck-thumb.is-current {
-  outline: 3px solid $link-color;
+  outline: screen-px(3) solid $link-color;
 }
 
 .deck-thumb-number {
   position: absolute;
   right: 0;
   top: 0;
-  padding: 3px 6px;
+  padding: screen-px(3) screen-px(6);
   font-family: inherit;
-  font-size: 13px;
+  font-size: screen-px(13);
   font-weight: 600;
   line-height: 1;
   color: #fff;
@@ -751,13 +762,13 @@ $thumb-width: clamp(140px, 17vw, 260px);
 // transformed, so this stays put while the grid moves under it.
 .deck-thumbs-close {
   position: fixed;
-  left: 16px;
-  bottom: 16px;
+  left: screen-px(16);
+  bottom: screen-px(16);
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: screen-px(44);
+  height: screen-px(44);
   padding: 0;
   border: 0;
   background: transparent;
@@ -765,8 +776,8 @@ $thumb-width: clamp(140px, 17vw, 260px);
   cursor: pointer;
 
   svg {
-    width: 26px;
-    height: 26px;
+    width: screen-px(26);
+    height: screen-px(26);
   }
 }
 
