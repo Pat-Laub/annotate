@@ -2112,7 +2112,9 @@
   // have had -- on release, and only if the tip stayed put, so that a stroke
   // begun over the corner is never mistaken for a tap.
   var chromeTap = null;
-  var CHROME_TAP_SLOP = 12;
+  function tapSlop() {   // 12 of the screen's pixels, whatever the page's are
+    return 12 / (window.visualViewport ? visualViewport.scale : 1);
+  }
 
   function forwardChromeTap(type, e) {
     if (type === 'pointerdown') {
@@ -2124,8 +2126,8 @@
     var tap = chromeTap;
     chromeTap = null;
     if (!tap || !tap.el.isConnected) return;
-    if (Math.abs(e.clientX - tap.x) > CHROME_TAP_SLOP ||
-        Math.abs(e.clientY - tap.y) > CHROME_TAP_SLOP) return;
+    if (Math.abs(e.clientX - tap.x) > tapSlop() ||
+        Math.abs(e.clientY - tap.y) > tapSlop()) return;
     if (chromeUnder(e) !== tap.el) return;
     tap.el.click();
   }
@@ -2691,8 +2693,8 @@
       e.preventDefault();
       e.stopPropagation();
       // Within a tap's slop it is still a tap, which folds the rail on release.
-      if (!drag.moved && Math.abs(e.clientX - drag.x) <= CHROME_TAP_SLOP &&
-          Math.abs(e.clientY - drag.y) <= CHROME_TAP_SLOP) return;
+      if (!drag.moved && Math.abs(e.clientX - drag.x) <= tapSlop() &&
+          Math.abs(e.clientY - drag.y) <= tapSlop()) return;
       drag.moved = true;
       var p = at(e);
       var side = Math.min(p.x, p.sw - p.x) / p.sw;
@@ -3051,8 +3053,8 @@
     }, { passive: true });
     panel.addEventListener('touchmove', function (e) {
       var t = e.changedTouches[0];
-      if (railTouch && Math.abs(t.clientX - railTouch.x) <= CHROME_TAP_SLOP &&
-          Math.abs(t.clientY - railTouch.y) <= CHROME_TAP_SLOP) return;
+      if (railTouch && Math.abs(t.clientX - railTouch.x) <= tapSlop() &&
+          Math.abs(t.clientY - railTouch.y) <= tapSlop()) return;
       railTouch = null;
       if (e.cancelable) e.preventDefault();
     }, { passive: false });
