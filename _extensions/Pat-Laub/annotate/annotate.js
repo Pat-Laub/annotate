@@ -618,14 +618,11 @@
     return out;
   }
 
-  // The guides are for the person writing. An audience window is watching, so
-  // it starts clean and keeps nothing: the store is shared with the presenting
-  // window on the same device, and the projector is not to inherit its choice.
-  // R still works there, for that window alone.
+  // Off until asked for. An audience window keeps nothing: the store is shared
+  // with the presenting window on the same device, and the projector is not to
+  // inherit its choice. R still works there, for that window alone.
   function readRules() {
-    if (MUX === 'viewer') return false;
-    var saved = stored(RULE_STORE);
-    return saved === null || saved === 'true';
+    return MUX !== 'viewer' && stored(RULE_STORE) === 'true';
   }
 
   function readRuleSpacing() {
