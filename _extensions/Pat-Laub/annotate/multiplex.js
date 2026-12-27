@@ -240,9 +240,6 @@ window.RevealMultiplex = {
 		// A second window in the iPad app hears all of it from the first.
 		if ( role === 'audience' ? channel : !token ) return;
 
-		var debug = false;
-		try { debug = !!localStorage.getItem( 'multiplex-debug' ); } catch ( e ) {}
-
 		var config = deck.getConfig().multiplexRelay || {};
 		var server = handed.server || config.server || window.RevealMultiplex.server;
 		if ( !server ) return;
@@ -273,7 +270,7 @@ window.RevealMultiplex = {
 			transports.push( function ( message ) { socket.emit( 'state', message ); } );
 			socket.on( 'sync', tell );
 			// Latency readout, on the presenting device only (see probe() below).
-			if ( debug ) probe( socket );
+			if ( /[?&]latency\b/.test( location.search ) ) probe( socket );
 		}
 
 		/* ---------------------------- following ------------------------------- */
@@ -330,7 +327,7 @@ window.RevealMultiplex = {
 		// so it needs no agreement between the two devices' clocks, which would
 		// otherwise swamp a number this small. One way is about half of it.
 		//
-		// Shown only where `multiplex-debug` has been set in localStorage.
+		// Shown only on an address with `?latency`.
 		function probe( socket ) {
 			var pending = null, samples = [];
 
