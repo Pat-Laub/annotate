@@ -9,7 +9,7 @@
 // Needs Xcode and `brew install ios-webkit-debug-proxy`.
 const { execFileSync, spawn } = require('child_process');
 
-const LIMIT = 600;   // MB
+const LIMIT = 200;   // MB
 const PORT = 9321;
 const DECKS = ['index.html', 'no-pages.html'].map(deck => 'http://127.0.0.1:4174/docs/' + deck);
 
@@ -58,11 +58,16 @@ async function measure(device, url) {
   const slides = JSON.parse(await run('JSON.stringify(Reveal.getSlides().map(s => Reveal.getIndices(s)))'));
   let worst = { size: 0 };
   for (const { h, v } of slides) {
-    await run(`Reveal.slide(${h}, ${v || 0}); 0`);
-    await wait(150);   // while whatever moves on a new slide is still moving
-    const { layers } = await send('LayerTree.layersForNode', { nodeId: root.nodeId });
-    const size = Math.round(layers.reduce((sum, layer) => sum + layer.memory, 0) / 2 ** 20);
-    if (size > worst.size) worst = { size, slide: `${h}/${v || 0}` };
+    await run(`window.drawn = false; Reveal.slide(${h}, ${v || 0});
+      requestAnimationFrame(() => requestAnimationFrame(() => { drawn = true; })); 0`);
+    // Keep looking while whatever moves on a new slide is still moving. Sizes
+    // are only settled once it is drawn: a layer not yet scaled counts ninefold.
+    for (const end = Date.now() + 400; Date.now() < end;) {
+      const drawn = await run('drawn');
+      const { layers } = await send('LayerTree.layersForNode', { nodeId: root.nodeId });
+      const size = Math.round(layers.reduce((sum, layer) => sum + layer.memory, 0) / 2 ** 20);
+      if (drawn && size > worst.size) worst = { size, slide: `${h}/${v || 0}` };
+    }
   }
   close();
   console.log(`${worst.size > LIMIT ? 'FAIL' : 'ok  '} ${url}: ${worst.size} MB at most, on slide ${worst.slide} of ${slides.length}`);
