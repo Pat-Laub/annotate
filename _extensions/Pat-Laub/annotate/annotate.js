@@ -247,7 +247,7 @@
   // On an iPad this deck assumes an Apple Pencil is available, so fingers are
   // navigation/palm input from the first touch. Elsewhere, touch and mouse can
   // doodle until an actual pen is observed.
-  var pen = AnnotationModel.isIPad(navigator);
+  var pen = AnnotationModel.isIPad(navigator, 'orientation' in window);
   var stylus = false;        // the stroke in hand has a pressure of its own
   var pointers = false;      // pointer events arrive here, so touches are ignored
   var pointerId = null;      // the contact the last pointerdown was for
@@ -1030,7 +1030,7 @@
   function exportMode() {
     var mode = pdfOptions().mode;
     var ipad = /iP(ad|hone|od)/.test(navigator.userAgent) ||
-      (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+      (/Macintosh/.test(navigator.userAgent) && 'orientation' in window);
     return mode === 'print' && ipad ? 'overlay' : mode;
   }
 

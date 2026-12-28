@@ -11,12 +11,12 @@
     return Math.min(1, Math.max(0, baseline + rawPressure * scale));
   }
 
-  // Since iPadOS 13, Safari can identify an iPad as a desktop-class Mac. A real
-  // Mac currently has no touch points, so the second half distinguishes them.
-  function isIPad(device) {
+  // Since iPadOS 13, Safari can identify an iPad as a desktop-class Mac. Only
+  // iPadOS and iOS give the page an orientation, so `turns` distinguishes them.
+  function isIPad(device, turns) {
     if (!device) return false;
     return /iPad/i.test(device.userAgent || '') ||
-      (device.platform === 'MacIntel' && device.maxTouchPoints > 1);
+      (device.platform === 'MacIntel' && turns);
   }
 
   // Move through a finite palette without putting input-device behaviour in
