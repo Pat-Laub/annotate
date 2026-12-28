@@ -230,9 +230,7 @@ test.describe('on an iPad', () => {
 
   test('a print deck overlays the published PDF', async ({ page }) => {
     await stubPrint(page);
-    await page.addInitScript(() => {
-      Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 });
-    });
+    await page.addInitScript(() => { window.orientation = 0; });
     await openPad(page);
     await usePrint(page);
     await page.evaluate(() => {
