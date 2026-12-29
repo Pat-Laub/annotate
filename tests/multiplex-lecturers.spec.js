@@ -7,6 +7,11 @@ const { paths, tool, act, drag, drawStroke, mod } = require('./support/pad');
 // web views. `cut` takes a device off the air, as a lecture theatre's Wi-Fi does,
 // and `delayed` holds back what it sends.
 
+// The app's bridge turns each message into a dictionary and back, which keeps
+// its fields in no particular order.
+const shuffled = (name, value) => value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).reverse()) : value;
+
 let devices;
 test.beforeEach(() => { devices = []; });
 test.afterEach(() => Promise.all(devices.map(d => d.context.close())));
@@ -16,7 +21,7 @@ async function join(browser, query = '', { ink } = {}) {
   const device = { context, cut: false };
   device.send = data => Promise.all(devices
     .filter(d => d !== device && !d.cut && !device.cut && d.page)
-    .map(d => d.page.evaluate(m => window.bridgeIn && window.bridgeIn(m), data)));
+    .map(d => d.page.evaluate(m => window.bridgeIn && window.bridgeIn(m), JSON.parse(JSON.stringify(data, shuffled)))));
   await context.exposeFunction('bridgeOut', data =>
     device.delayed ? device.delayed.push(data) : device.send(data));
   await context.addInitScript(ink => {

@@ -114,6 +114,9 @@ test('a stroke keeps its name through packing, and a changed one gets a new name
   assert.equal(inkKey(back[0]), inkKey(drawn));
   assert.equal(inkKey(back[1]), inkKey(text));
 
+  const { p, s, ...rest } = drawn;
+  assert.equal(inkKey({ p, s, ...rest }), inkKey(drawn), 'the order of its fields is part of its name');
+
   assert.notEqual(inkKey(stroke([[1392.5, 276, 0.41], [1393.7, 277.3, 0.42]])), inkKey(drawn));
   assert.notEqual(inkKey(Object.assign({}, text, { v: 'Hello!' })), inkKey(text));
 });
