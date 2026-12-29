@@ -1,6 +1,0 @@
-docs/
-build/
-.quarto/
-test-results/
-playwright-report/
-*_files/
