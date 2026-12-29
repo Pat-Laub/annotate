@@ -327,3 +327,27 @@ test('a student sees every presenter\'s slides and ink, and changes nothing', as
   await student.page.locator('.multiplex-detached button').click();
   await onSlide(student, 1, 'Return live did not catch up');
 });
+
+// lecture-slides' overview travels the way a deck's own controls do.
+test('a student who has browsed away stays out of the overview until they return', async ({ browser }) => {
+  const ipad = await join(browser), student = await join(browser, '?project');
+  await ipad.page.evaluate(() => {
+    const send = () => document.dispatchEvent(Object.assign(new CustomEvent('send'), { content: { a: 'overview', on: true } }));
+    document.addEventListener('welcome', send);
+    window.openOverview = send;
+  });
+  await student.page.evaluate(() => {
+    window.overview = false;
+    document.addEventListener('received', e => { if (e.content.a === 'overview') window.overview = e.content.on; });
+  });
+  const overview = () => student.page.evaluate(() => window.overview);
+
+  await go(student, 1);
+  await expect(student.page.locator('.multiplex-detached')).toBeVisible();
+  await ipad.page.evaluate(() => window.openOverview());
+  await student.page.waitForTimeout(300);
+  expect(await overview(), 'the overview opened over what the student was reading').toBe(false);
+
+  await student.page.locator('.multiplex-detached button').click();
+  await expect.poll(overview, { message: 'Return live did not catch up' }).toBe(true);
+});
