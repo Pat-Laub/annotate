@@ -1360,11 +1360,12 @@
   }
 
   var waiting = [];  // messages held until the pen is lifted
-  // A window that joins halfway through a stroke has missed the start of it, so
-  // it is answered once the stroke is whole.
+  // A window that joins halfway through a stroke has missed the start of it, and
+  // one that joins halfway through a move would keep the ink from both places,
+  // so it is answered once the pen is lifted.
   var owed = false;
   function welcome() {
-    if (live) owed = true;
+    if (gesturing()) owed = true;
     else sendAll();
   }
 
