@@ -96,6 +96,20 @@ body { font-size: 16px; }
   color: $mainColor;
 }
 
+.deck-overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: #{$deck-width};
+  height: #{$deck-height};
+  transform-origin: 0 0;
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
+}
+
 // Title artwork and the permanent rail belong to the outer page, not to
 // Reveal's smaller content viewport.
 .deck-stage::before,
@@ -333,6 +347,7 @@ html.reveal-print {
     display: contents;
   }
 
+  .deck-overlay,
   .deck-stage::before,
   .deck-stage::after {
     display: none;
