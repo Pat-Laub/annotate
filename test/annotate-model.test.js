@@ -123,16 +123,14 @@ test('the shipped thresholds still refuse a repeated coalesced batch', () => {
   assert.equal(p.length, 3);
 });
 
-// Why `flat` is off rather than merely tuned down, kept as a todo so the defect
-// stays on the record without a permanently red suite: `node --test` runs this,
-// reports it under `todo`, and does not fail on it. Turn `flat` back on and this
+// Why `flat` is off rather than merely tuned down. Turn `flat` back on and this
 // is what you get back. Delete it only along with flatEnough itself.
 //
 // Handed a gently curving run -- most of handwriting -- the rule takes back the
 // point behind the tip on sample after sample, so the kept points stop
 // following the pen and the stroke crosses the curve in straight chords bounded
 // only by `span`. Lowering `flat` changes the frequency, never the chord.
-test('KNOWN DEFECT: `flat` chords across a gentle curve, up to `span`', { todo: 'flat is disabled; see SAMPLING in annotate-model.js' }, () => {
+test('`flat`, which is off, would chord across a gentle curve', () => {
   const WITH_FLAT = { repeat: 32, step: 0, flat: 0.45, span: 36, pressure: 0.03 };
   const p = [[0, 0, 0.5]];
   for (let i = 1; i <= 400; i++) {
@@ -143,7 +141,7 @@ test('KNOWN DEFECT: `flat` chords across a gentle curve, up to `span`', { todo: 
   for (let i = 1; i < p.length; i++) {
     longest = Math.max(longest, Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
   }
-  assert.ok(longest < 5, `longest chord was ${longest.toFixed(1)} page units, close to span`);
+  assert.ok(longest > 5, `longest chord was only ${longest.toFixed(1)} page units`);
 });
 
 // The thresholds below are the test's own, not the module's defaults: those are
