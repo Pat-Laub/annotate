@@ -150,8 +150,10 @@
 
   // The name an annotation goes by on every device: a 53-bit hash (cyrb53) of
   // how it is written down, so ink saved before there were names has them too.
+  // Its fields are sorted, as whatever carries a message may reorder them.
   function inkKey(annotation) {
-    var text = JSON.stringify(pack(annotation)), a = 0xdeadbeef, b = 0x41c6ce57;
+    var packed = pack(annotation);
+    var text = JSON.stringify(packed, Object.keys(packed).sort()), a = 0xdeadbeef, b = 0x41c6ce57;
     for (var i = 0; i < text.length; i++) {
       a = Math.imul(a ^ text.charCodeAt(i), 2654435761);
       b = Math.imul(b ^ text.charCodeAt(i), 1597334677);
