@@ -814,6 +814,13 @@ $thumb-width: clamp(140px, 17vw, 260px);
   padding: 0.4em 0.7em;
 }
 
+// Quarto sizes the copy icon in rem.
+.reveal .code-copy-outer-scaffold:hover > .code-copy-button > .bi::before {
+  width: 16px;
+  height: 16px;
+  background-size: 16px;
+}
+
 // `stage-chrome: auto-hide` (see deck-stage.html).
 .stage-chrome-auto-hide {
   .deck-stage > .deck-launchers,
