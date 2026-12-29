@@ -52,9 +52,8 @@ test('the rail stays out of the overview', async ({ page }) => {
   await expect(page.locator('.ink-panel')).toBeHidden();
 });
 
-test.describe('with two fingers', () => {
-  test.skip(({ browserName }) => browserName !== 'chromium', 'needs real touches');
-
+// Only Chromium can be sent real touches.
+test.describe('with two fingers', { tag: '@chromium' }, () => {
   async function pinchOut(page) {
     const client = await page.context().newCDPSession(page);
     const touch = (type, xs) => client.send('Input.dispatchTouchEvent',

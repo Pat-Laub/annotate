@@ -35,8 +35,8 @@ module.exports = defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'], launchOptions: { env: firefoxEnv } } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } }
+    { name: 'firefox', grepInvert: /@chromium/, use: { ...devices['Desktop Firefox'], launchOptions: { env: firefoxEnv } } },
+    { name: 'webkit', grepInvert: /@chromium/, use: { ...devices['Desktop Safari'] } }
   ],
   webServer: [
     { command: 'node tests/support/static-server.js', port: 4174, reuseExistingServer: !process.env.CI }

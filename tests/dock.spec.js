@@ -138,8 +138,7 @@ test('a tap on the grip chooses no tool, moves nothing and folds the rail', asyn
 // the browser would carry on as a fling, and the next tap then only stops the
 // fling: no click, and the tool it was for is never chosen. Touch input needs
 // the DevTools protocol, so this is chromium's alone.
-test.describe('a tap straight after a flick still chooses the tool', () => {
-  test.skip(({ browserName }) => browserName !== 'chromium', 'drives touch through CDP');
+test.describe('a tap straight after a flick still chooses the tool', { tag: '@chromium' }, () => {
   test.use({ hasTouch: true });
 
   async function flick(page, from, to) {
