@@ -225,7 +225,11 @@ document.addEventListener('load', function build() {
   window.addEventListener('orientationchange', layoutStage);
   document.addEventListener('fullscreenchange', layoutStage);
   document.addEventListener('webkitfullscreenchange', layoutStage);
-  if (window.visualViewport) window.visualViewport.addEventListener('resize', layoutStage);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', function () {
+    // The on-screen keyboard is over the page, and iOS scrolls to the caret.
+    var field = document.activeElement;
+    if (!field.isContentEditable && !field.matches('textarea, input')) layoutStage();
+  });
   layoutStage();
 
   // Mermaid sizes a diagram's boxes from how big their labels are on screen, so

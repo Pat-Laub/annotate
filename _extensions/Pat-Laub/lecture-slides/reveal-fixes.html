@@ -234,11 +234,11 @@ document.addEventListener('load', function (e) {
 </script>
 <script>
 // Magnify the deck, on this screen only: at the pointer with Z or Alt-click
-// (Ctrl-click on Linux), or with two fingers. The arrows then pan, in bigger
-// steps with Shift, and so do two fingers. Z, another click, Esc, pinching in or
-// a slide change leaves. One finger is a swipe, and dragging is how annotate's
-// pen draws. Quarto 2 has no zoom plugin; this keeps Quarto 1's from hearing the
-// click.
+// (Ctrl-click on Linux), with a double tap, or with two fingers. The arrows then
+// pan, in bigger steps with Shift, and so do one finger or two. Z, another click
+// or double tap, Esc, pinching in or a slide change leaves. Dragging with a
+// mouse is how annotate's pen draws. Quarto 2 has no zoom plugin; this keeps
+// Quarto 1's from hearing the click.
 (function () {
   var modifier = /Linux/.test(navigator.platform) ? 'ctrlKey' : 'altKey';
   var pans = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -267,21 +267,22 @@ document.addEventListener('load', function (e) {
       z: z
     };
   }
-  function toggle() {
+  function toggle(seconds) {
     if (Reveal.isOverview()) return;
-    show(view === WHOLE ? carry(WHOLE, pointer, [innerWidth / 2, innerHeight / 2], 2) : WHOLE, 0.8);
+    show(view === WHOLE ? carry(WHOLE, pointer, [innerWidth / 2, innerHeight / 2], 2) : WHOLE, seconds);
   }
 
   window.addEventListener('mousemove', function (e) { pointer = [e.clientX, e.clientY]; }, true);
   window.addEventListener('mousedown', function (e) {
     if (!e[modifier] || !e.target.closest('.deck-stage')) return;
     pointer = [e.clientX, e.clientY];
-    toggle();
+    toggle(0.8);
     e.preventDefault();
     e.stopImmediatePropagation();
   }, true);
   window.addEventListener('keydown', function (e) {
     if (view === WHOLE || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.isContentEditable || e.target.matches('textarea, input:not([type=range])')) return;
     var pan = pans[e.key], step = (e.shiftKey ? 0.09 : 0.03) * view.z;
     if (pan) show({ x: view.x - pan[0] * step * innerWidth, y: view.y - pan[1] * step * innerHeight, z: view.z }, 0.12);
     else if (e.key === 'Escape') show(WHOLE, 0.8);
@@ -289,64 +290,125 @@ document.addEventListener('load', function (e) {
     e.preventDefault();
     e.stopImmediatePropagation();
   }, true);
-  Reveal.addKeyBinding({ keyCode: 90, key: 'Z', description: 'Zoom in/out at the pointer' }, toggle);
+  Reveal.addKeyBinding({ keyCode: 90, key: 'Z', description: 'Zoom in/out at the pointer' }, function () { toggle(0.8); });
   Reveal.on('slidechanged', function () { show(WHOLE, 0.8); });
 
-  // Two fingers. A hand resting on an iPad to write can look like two fingers as
-  // well, so they have to land together, and not while the pencil is in use.
-  var TOGETHER = 250;  // ms between the two landing
+  // Fingers, as in a photo app: two magnify, one moves a magnified page around
+  // rather than turning it, and a double tap does what Z does. A hand resting on
+  // an iPad to write can look like any of these, so two fingers have to land
+  // together, and none of it counts while the pencil is in use.
+  var TOGETHER = 250;  // ms between two fingers landing
   var PEN_REST = 1000; // ms since the pencil was last on the glass
-  var SLACK = 10;      // px they move before it counts
+  var SLACK = 10;      // px a finger moves before it counts
   var MOST = 4;
   var NEARLY = 1.15;   // let go below this, and the whole page comes back
+  var TAP = 300;       // ms a tap lasts at most
+  var TWICE = 500;     // ms between two taps landing
+  var APART = 40;      // px between them
   var landed = 0, penned = -Infinity, first = null;
-  var pinch = null;    // { from, view, on } while two fingers are down
-  var spent = false;   // these fingers have pinched, so none of them is a swipe
+  var hold = null;     // { from, on } while fingers have hold of the page
+  var spent = false;   // these fingers are for the page, so none of them is a swipe
+  var tap = null;      // { at, time, focus } for a finger that may be tapping
+  var tapped = null;   // the same, for the tap before
 
   function pencil(e) {
     return [].some.call(e.changedTouches, function (t) { return t.touchType === 'stylus'; });
   }
   function span(e) {
-    var a = e.touches[0], b = e.touches[1];
+    var a = e.touches[0], b = e.touches[1] || a;
     return {
       at: [(a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2],
-      size: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+      size: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1
     };
   }
-  function starts(e) {
-    return e.touches.length === 2 && e.timeStamp - landed < TOGETHER && e.timeStamp - penned > PEN_REST &&
-      !(first && first.defaultPrevented) && // annotate is drawing with that finger
+  function distance(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1]); }
+  // A finger nothing else on the page is using.
+  function free(e) {
+    return !(first && first.defaultPrevented) && // annotate is drawing with it
       !Reveal.isOverview() && e.target.closest('.deck-stage') && !e.target.closest('[data-prevent-swipe]');
+  }
+  // Long output in a box of its own scrolls under a finger.
+  function scrolls(el) {
+    for (; el && el !== stage; el = el.parentElement) {
+      if ((el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) &&
+          /auto|scroll/.test(getComputedStyle(el).overflow)) return true;
+    }
+    return false;
+  }
+  function landing(e) {
+    var magnified = view !== WHOLE;
+    if (e.touches.length === e.changedTouches.length) {
+      landed = e.timeStamp;
+      spent = magnified && free(e);
+    }
+    tap = hold = null;
+    if (!free(e) || e.timeStamp - penned < PEN_REST) return;
+    if (e.touches.length === 2 && e.timeStamp - landed < TOGETHER) {
+      if (e.cancelable) e.preventDefault();
+      spent = true;
+      hold = { from: span(e), on: false };
+    } else if (e.touches.length === 1) {
+      if (magnified && !scrolls(e.target)) hold = { from: span(e), on: false };
+      // The first tap may have opened what the second lands on for typing.
+      if (tapped && e.timeStamp - tapped.time < TWICE ||
+          !e.target.closest('a, button, input, select, textarea, summary, label, [contenteditable], [controls]')) {
+        tap = { at: span(e).at, time: e.timeStamp, focus: document.activeElement };
+      }
+    }
+  }
+  function moving(e) {
+    var now = span(e);
+    if (tap && distance(now.at, tap.at) >= SLACK) tap = null;
+    if (!hold) return;
+    var from = hold.from;
+    if (!hold.on && Math.abs(now.size - from.size) < SLACK && distance(now.at, from.at) < SLACK) {
+      if (e.touches.length === 2 && e.cancelable) e.preventDefault();
+      return;
+    }
+    if (e.cancelable) e.preventDefault();
+    if (hold.on) show(carry(view, from.at, now.at, Math.min(MOST, view.z * now.size / from.size)), 0);
+    hold = { from: now, on: true };
+  }
+  function lifting(e) {
+    // The finger a pinch leaves behind goes on moving the page.
+    hold = hold && view !== WHOLE && e.touches.length === 1 ? { from: span(e), on: hold.on } : null;
+    if (!tap || e.type === 'touchcancel' || e.timeStamp - tap.time > TAP) {
+      tapped = null;
+    } else if (tapped && tap.time - tapped.time < TWICE && distance(tap.at, tapped.at) < APART) {
+      e.preventDefault();
+      if (document.activeElement !== tapped.focus) document.activeElement.blur(); // what the first tap opened
+      tapped = null;
+      pointer = tap.at;
+      toggle(0.3);
+    } else {
+      tapped = tap;
+    }
+    tap = null;
   }
   function touch(e) {
     if (pencil(e)) penned = e.timeStamp;
-    if (e.type === 'touchstart') {
-      if (e.touches.length === e.changedTouches.length) landed = e.timeStamp;
-      if (starts(e)) {
-        pinch = { from: span(e), view: view, on: false };
-        spent = true;
-      }
-    }
-    if (!e.touches.length) spent = false;
-    if (!pinch) return;
-    if (e.cancelable) e.preventDefault();
-    if (e.touches.length !== 2) {
-      pinch = null;
-      if (view.z < NEARLY) show(WHOLE, 0.2);
-      return;
-    }
-    var now = span(e), from = pinch.from;
-    if (!pinch.on) {
-      if (Math.abs(now.size - from.size) < SLACK &&
-          Math.hypot(now.at[0] - from.at[0], now.at[1] - from.at[1]) < SLACK) return;
-      pinch.on = true;
-      pinch.from = now;
-      return;
-    }
-    show(carry(pinch.view, from.at, now.at, Math.min(MOST, pinch.view.z * now.size / from.size)), 0);
+    if (e.type === 'touchmove') return moving(e);
+    if (hold && view.z < NEARLY) show(WHOLE, 0.2);
+    if (e.type === 'touchstart') landing(e);
+    else lifting(e);
   }
   ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (type) {
     window.addEventListener(type, touch, { capture: true, passive: false });
+  });
+  // When a tap opens some code for typing, an iPad's keyboard would cover the spot
+  // before a second tap, so it waits. Safari then leaves the page where it is, with
+  // the cursor perhaps behind the keyboard. Elsewhere it would not come up late.
+  window.addEventListener('focusin', function (e) {
+    var el = e.target, last = tapped;
+    if (!last || e.timeStamp - last.time > TWICE || !el.isContentEditable || !('ongesturestart' in window)) return;
+    el.inputMode = 'none';
+    setTimeout(function () {
+      el.removeAttribute('inputmode');
+      if (document.activeElement !== el) return;
+      visualViewport.addEventListener('resize', function () {
+        scrollTo(0, last.at[1] + 40 - visualViewport.height);
+      }, { once: true });
+    }, TWICE);
   });
   window.addEventListener('pointerdown', function (e) { if (e.isPrimary) first = e; }, true);
   window.addEventListener('pointermove', function (e) {
