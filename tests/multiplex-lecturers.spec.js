@@ -288,6 +288,51 @@ test('ink the eraser was over when the slide changed is not left faded', async (
   await fading(mac, 0, 'the Mac still shows it as about to go');
 });
 
+test('a selection is seen moving and resizing everywhere', async ({ browser }) => {
+  const ipad = await join(browser), mac = await join(browser);
+  await drawStroke(ipad.page, MIDDLE);
+  await strokes(mac, 1);
+  const item = 'svg.ink-pen path', before = await box(mac, item);
+  await tool(ipad.page, 'select').click();
+  await drag(ipad.page, AROUND_MIDDLE);
+
+  await hold(ipad, [[0.40, 0.52], [0.50, 0.70]]);
+  await sameBox(ipad, mac, item, 'the Mac did not follow the move');
+  expect(await box(mac, item)).not.toEqual(before);
+  await letGo(ipad);
+  await sameBox(ipad, mac, item, 'the Mac put it down somewhere else');
+
+  const surface = await ipad.page.locator('.ink-surface').boundingBox();
+  const frame = await ipad.page.locator('.ink-selection-box').boundingBox();
+  const corner = [(frame.x + frame.width - surface.x) / surface.width, (frame.y + frame.height - surface.y) / surface.height];
+  const moved = await box(mac, item);
+  await hold(ipad, [corner, [corner[0] + 0.1, corner[1] + 0.1]]);
+  await sameBox(ipad, mac, item, 'the Mac did not follow the resize');
+  expect(await box(mac, item)).not.toEqual(moved);
+  await letGo(ipad);
+  await sameBox(ipad, mac, item, 'the Mac ended up with another size');
+  await strokes(mac, 1);
+});
+
+test('a text box is seen moving everywhere', async ({ browser }) => {
+  const ipad = await join(browser), mac = await join(browser);
+  const item = '.ink-text-item';
+  await tool(ipad.page, 'text').click();
+  const surface = await ipad.page.locator('.ink-surface').boundingBox();
+  await ipad.page.mouse.click(surface.x + surface.width * 0.3, surface.y + surface.height * 0.35);
+  await ipad.page.locator('.ink-text-editor').fill('Hello');
+  await ipad.page.keyboard.press(`${mod}+Enter`);
+  await expect(mac.page.locator(item)).toHaveCount(1);
+  const before = await box(mac, item);
+
+  await hold(ipad, [[0.32, 0.37], [0.42, 0.57]]);
+  await sameBox(ipad, mac, item, 'the Mac did not follow the text box');
+  expect(await box(mac, item)).not.toEqual(before);
+  await letGo(ipad);
+  await sameBox(ipad, mac, item);
+  await expect(mac.page.locator(item)).toHaveCount(1);
+});
+
 test('a device joining while a selection is being moved gets it once', async ({ browser }) => {
   const ipad = await join(browser);
   await drawStroke(ipad.page, MIDDLE);

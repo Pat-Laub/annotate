@@ -239,6 +239,7 @@
   var resizing = null;       // fixed corner and originals while selection scales
   var textMoving = null;     // pending tap, or direct drag, on committed text
   var editing = null;        // in-place textarea and its uncommitted text-box draft
+  var grabbed = {};          // the last drag begun on another window: { i, strokes }
   var clipboard = null;      // copied strokes survive slide changes for this session
   var nodes = new WeakMap(); // annotation -> its SVG element
   var thinned = new WeakMap();         // stroke -> its simplified points
@@ -1405,6 +1406,13 @@
     if (changed) render();
   }
 
+  // The other screens are told which strokes a drag has hold of, then how far it
+  // has taken them. Where they end up goes out with saveAndSend().
+  function grab(list) {
+    send({ a: 'grab', i: ++strokeId, k: slideKey(), m: list.map(inkKey) });
+    return strokeId;
+  }
+
   // The strokes a message from another window names.
   function named(msg) {
     return (ink[msg.k] || []).filter(function (s) { return msg.m.indexOf(inkKey(s)) >= 0; });
@@ -1455,6 +1463,15 @@
         fading.add(scribbling.stroke);
         if (scribbling.trail) scribbling.trail.fade();
       }
+    } else if (msg.a === 'grab') {
+      flush();
+      grabbed = { i: msg.i, strokes: named(msg) };
+    } else if (msg.a === 'drag') {
+      if (grabbed.i !== msg.i) return;
+      grabbed.strokes.forEach(function (s) {
+        var el = nodes.get(s);
+        if (el) el.setAttribute('transform', 'translate(' + msg.x + ' ' + msg.y + ') scale(' + msg.z + ')');
+      });
     } else if (msg.a === 'laser') {
       receiveLaser(msg, local);
     } else if (incoming[msg.i]) {
@@ -1889,7 +1906,7 @@
       var textTarget = textAt(p);
       if (textTarget) {
         textMoving = {
-          key: slideKey(), target: textTarget, start: p,
+          id: grab([textTarget]), key: slideKey(), target: textTarget, start: p,
           original: textTarget.p.map(function (q) { return q.slice(); }), moved: false
         };
       } else {
@@ -1905,6 +1922,7 @@
       if (handle) {
         snapshot();
         resizing = {
+          id: grab(selected),
           anchor: [
             handle.point[0] === box[0] ? box[2] : box[0],
             handle.point[1] === box[1] ? box[3] : box[1]
@@ -1914,7 +1932,7 @@
         };
       } else if (selected.length && AnnotationGeometry.insideBounds(p, box, ERASER)) {
         snapshot();
-        moving = { start: p, originals: AnnotationModel.cloneStrokes(selected) };
+        moving = { id: grab(selected), start: p, originals: AnnotationModel.cloneStrokes(selected) };
       } else {
         clearSelection();
         var el = selectionLayer.appendChild(svg('path', { class: 'ink-lasso' }));
@@ -1988,6 +2006,7 @@
         textMoving.original, textDx, textDy
       );
       updateElement(textMoving.target);
+      send({ a: 'drag', i: textMoving.id, x: textDx, y: textDy, z: 1 });
       return;
     }
     if (moving) {
@@ -1998,6 +2017,7 @@
         updateElement(s);
       });
       showSelection();
+      send({ a: 'drag', i: moving.id, x: dx, y: dy, z: 1 });
       return;
     }
     if (resizing) {
@@ -2015,6 +2035,10 @@
         updateElement(s);
       });
       showSelection();
+      send({
+        a: 'drag', i: resizing.id, z: scale,
+        x: resizing.anchor[0] * (1 - scale), y: resizing.anchor[1] * (1 - scale)
+      });
       return;
     }
     var added = AnnotationModel.appendSamples(live.stroke.p, points(e));
