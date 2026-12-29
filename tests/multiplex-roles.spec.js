@@ -114,10 +114,12 @@ async function openProjected(page) {
 const mode = page => page.locator('.multiplex-mode');
 
 test('a projected window says it is following', async ({ page }) => {
+  await page.clock.install();
   await openProjected(page);
 
   await expect(mode(page)).toContainText(/following/i);
-  await expect(mode(page), 'the caption stayed on the projector').toBeHidden({ timeout: 15_000 });
+  await page.clock.fastForward(4000);
+  await expect(mode(page), 'the caption stayed on the projector').toBeHidden({ timeout: 2000 });
 });
 
 test('a presenting window says it is presenting', async ({ page }) => {
@@ -215,20 +217,25 @@ test('the mode caption matches the chip, at the bottom', async ({ page }) => {
 
 // A projected screen is not to carry a permanent caption, however small.
 test('the chip fades once the window is left alone, and the pointer brings it back', async ({ page }) => {
+  await page.clock.install();
   await openProjected(page);
   await page.keyboard.press('ArrowRight');
   await expect(chip(page)).toBeVisible();
 
-  await expect(chip(page), 'the chip stayed on the projector').toBeHidden({ timeout: 15_000 });
+  await page.clock.fastForward(5000);
+  await expect(chip(page), 'the chip stayed on the projector').toBeHidden({ timeout: 2000 });
 
   await page.mouse.move(100, 100);
   await expect(chip(page)).toBeVisible();
 });
 
 test('a slide change brings the faded chip back', async ({ page }) => {
+  await page.clock.install();
   await openProjected(page);
   await page.keyboard.press('ArrowRight');
-  await expect(chip(page)).toBeHidden({ timeout: 15_000 });
+  await expect(chip(page)).toBeVisible();
+  await page.clock.fastForward(5000);
+  await expect(chip(page)).toBeHidden({ timeout: 2000 });
 
   await page.keyboard.press('ArrowLeft');
   await expect(chip(page)).toBeVisible();
@@ -292,4 +299,77 @@ test('the latency readout shows only when the address asks for it', async ({ pag
     await expect(page.locator('.multiplex-mode')).toHaveCount(1);
     await expect(page.locator('.multiplex-latency')).toHaveCount(count);
   }
+});
+
+/* ------------------------------- the relay ------------------------------- */
+// Between devices everything goes through a socket.io relay. The page plays the
+// relay's part: `relay.emitted` is what the deck sent it, and `relay.deliver`
+// hands the deck a message from it.
+async function openRelayed(page, role, query = '') {
+  await page.addInitScript(role => {
+    const heard = {};
+    window.relay = {
+      emitted: [],
+      deliver: (name, message) => (heard[name] || []).forEach(f => f(message))
+    };
+    const io = { connect: () => ({
+      on: (name, f) => { (heard[name] = heard[name] || []).push(f); },
+      emit: (name, message) => { window.relay.emitted.push([name, message]); }
+    }) };
+    Object.defineProperty(window, 'io', { get: () => io, set() {} });
+    window.__multiplex = { role, token: 'test-token', server: 'https://relay.test' };
+  }, role);
+  await page.goto('no-pages.html' + query);
+  await page.waitForFunction(() => window.Reveal && Reveal.isReady());
+}
+
+const deliver = (page, name, message) =>
+  page.evaluate(([name, message]) => window.relay.deliver(name, message), [name, message]);
+const emitted = (page, name) => page.evaluate(name =>
+  window.relay.emitted.filter(e => e[0] === name).map(e => e[1]), name);
+
+test('a presenter tells the relay its slide, and tells whoever asks', async ({ page }) => {
+  await openRelayed(page, 'presenter');
+  await nextSlide(page);
+  expect((await emitted(page, 'state')).pop().state.indexh).toBe(1);
+
+  await page.evaluate(() => { window.relay.emitted.length = 0; });
+  await deliver(page, 'sync');
+  const answer = await emitted(page, 'state');
+  expect(answer.length, 'the question went unanswered').toBeGreaterThan(0);
+  expect(answer.pop().state.indexh).toBe(1);
+});
+
+test('an audience asks the relay, follows it, and tells it nothing', async ({ page }) => {
+  await openRelayed(page, 'audience');
+  await deliver(page, 'connect');
+  expect(await emitted(page, 'sync'), 'it did not ask where the presenter is').toHaveLength(1);
+
+  const path = await page.evaluate(() => location.pathname);
+  await deliver(page, 'state', { state: { indexh: 1, indexv: 0 }, path: '/another-deck.html', at: Date.now() });
+  expect(await at(page), 'it followed another deck').toBe(0);
+  await deliver(page, 'state', { state: { indexh: 1, indexv: 0 }, path, at: Date.now() });
+  expect(await at(page), 'it did not follow').toBe(1);
+
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => at(page)).toBe(0);
+  expect(await emitted(page, 'state')).toEqual([]);
+});
+
+test('a refused sign-in says so', async ({ page }) => {
+  await openRelayed(page, 'presenter');
+  await deliver(page, 'error', 'unauthorized');
+  await expect(page.locator('.multiplex-notice')).toHaveText('Multiplex sign-in expired');
+});
+
+test('latency is timed there and back through another presenter', async ({ page }) => {
+  await page.clock.install();
+  await openRelayed(page, 'presenter', '?latency');
+  await page.clock.fastForward(1000);
+  const [ping] = await emitted(page, 'state');
+  await deliver(page, 'state', { probe: ping.probe, echo: true });
+  await expect(page.locator('.multiplex-latency')).toHaveText(/^one-way ~\d+ms/);
+
+  await deliver(page, 'state', { probe: 5 });
+  expect((await emitted(page, 'state')).pop()).toEqual({ probe: 5, echo: true });
 });

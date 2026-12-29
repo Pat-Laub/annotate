@@ -40,6 +40,31 @@ async function drag(page, points, steps = 8) {
   return box;
 }
 
+// The same drag with every event made inside the page. page.mouse.move() is a
+// round trip to the browser, which adds up over strokes of hundreds of points.
+async function sweep(page, points, steps = 1, { lift = true } = {}) {
+  await page.locator('.ink-surface').evaluate((surface, { points, steps, lift }) => {
+    const box = surface.getBoundingClientRect();
+    const send = (type, [x, y]) => surface.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse',
+      button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1,
+      pressure: type === 'pointerup' ? 0 : 0.5,
+      clientX: box.x + box.width * x, clientY: box.y + box.height * y
+    }));
+    send('pointerdown', points[0]);
+    for (let i = 1; i < points.length; i++) {
+      const [a, b] = [points[i - 1], points[i]];
+      for (let s = 1; s <= steps; s++) send('pointermove', [0, 1].map(k => a[k] + (b[k] - a[k]) * s / steps));
+    }
+    if (lift) send('pointerup', points[points.length - 1]);
+  }, { points, steps, lift });
+}
+
+// save() is debounced, so wait for this many strokes to reach the store.
+const untilSaved = (page, n) => expect.poll(() => page.evaluate(() =>
+  Object.values(JSON.parse(localStorage.getItem('reveal-ink-v8:' + location.pathname)) || {}).flat().length),
+  { message: 'the ink was not saved' }).toBe(n);
+
 async function drawStroke(page, points = [[0.3, 0.45], [0.45, 0.5], [0.6, 0.45]]) {
   await tool(page, 'pen').click();
   return drag(page, points);
@@ -47,4 +72,4 @@ async function drawStroke(page, points = [[0.3, 0.45], [0.45, 0.5], [0.6, 0.45]]
 
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 
-module.exports = { openPad, paths, tool, act, openMore, drag, drawStroke, mod };
+module.exports = { openPad, paths, tool, act, openMore, drag, sweep, untilSaved, drawStroke, mod };

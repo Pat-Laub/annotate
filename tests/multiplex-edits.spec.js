@@ -127,6 +127,17 @@ test('importing a file sends what was in it to viewers', async ({ page }) => {
   expect(sent.ink['scribble-slide-001'], 'viewers were not sent the imported ink').toHaveLength(1);
 });
 
+test('a file that is not saved ink is refused, and the ink stays', async ({ page }) => {
+  await openPad(page);
+  await drawStroke(page);
+  const said = page.waitForEvent('dialog').then(async dialog => { await dialog.dismiss(); return dialog.message(); });
+  await page.locator('.ink-panel input[type=file]').setInputFiles({
+    name: 'other.json', mimeType: 'application/json', buffer: Buffer.from('{"ink": {}}')
+  });
+  expect(await said).toContain('unsupported format');
+  await expect(paths(page)).toHaveCount(1);
+});
+
 // Opening the tools is not an edit. It used to restate the whole deck anyway,
 // which on a lecture's worth of ink is a megabyte or two down the wire every
 // time the pen came out.

@@ -1,12 +1,13 @@
 const { test, expect } = require('@playwright/test');
-const { openPad, openMore, act, drawStroke } = require('./support/pad');
+const { openPad, openMore, tool, act, sweep, drawStroke } = require('./support/pad');
 
 // The export is the file a lecturer keeps and mails around, so it must hold the
 // ink and little else: an hour of pointer events must not ride along with it.
 test('an export carries the ink, not a trace of every pointer event', async ({ page }) => {
   await openPad(page);
+  await tool(page, 'pen').click();
   for (let i = 0; i < 4; i++) {
-    await drawStroke(page, [[0.2, 0.3 + i * 0.1], [0.5, 0.35 + i * 0.1], [0.8, 0.3 + i * 0.1]], 60);
+    await sweep(page, [[0.2, 0.3 + i * 0.1], [0.5, 0.35 + i * 0.1], [0.8, 0.3 + i * 0.1]], 60);
   }
   await openMore(page);
 
@@ -31,7 +32,7 @@ test('an export carries what was erased, and what took it', async ({ page }) => 
   await drawStroke(page, [[0.44, 0.34], [0.45, 0.48], [0.46, 0.62]]);
   const scribble = [];
   for (let i = 0; i <= 14; i++) scribble.push([i % 2 ? 0.56 : 0.34, 0.38 + i * 0.012]);
-  await drawStroke(page, scribble);
+  await sweep(page, scribble, 8);
   await openMore(page);
 
   const [download] = await Promise.all([
@@ -70,6 +71,20 @@ test('an overlay export with no published PDF still carries the ink', async ({ p
   await drawStroke(page);
 
   expect(await exportPdf(page), 'the PDF has no ink in it').toContain(BLUE_INK);
+});
+
+test('an overlay export writes the ink onto the published PDF', async ({ page }) => {
+  await openPad(page);
+  const published = await page.evaluate(() => {
+    Reveal.configure({ annotate: Object.assign({}, Reveal.getConfig().annotate, { pdf: 'overlay' }) });
+    return String.fromCharCode(...AnnotationPdf.create({ width: 1244, height: 700, rules: [], pages: [{ strokes: [] }] }));
+  });
+  await page.route('**/index.pdf', route => route.fulfill({ body: Buffer.from(published, 'latin1') }));
+  await drawStroke(page);
+
+  const pdf = await exportPdf(page);
+  expect(pdf.startsWith(published), 'the published pages were not kept').toBe(true);
+  expect(pdf.slice(published.length), 'the PDF has no ink in it').toContain(BLUE_INK);
 });
 
 // Pandoc gives a slide made with `---` no id, so its ink is kept by position.

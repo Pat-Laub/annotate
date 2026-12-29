@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { openPad, act, openMore, drawStroke, paths } = require('./support/pad');
+const { openPad, act, openMore, untilSaved, drawStroke, paths } = require('./support/pad');
 
 // annotate-pages.js grows the deck a page at a time and can delete one. Neither
 // exists in any other copy of the annotation code, and both interact with the
@@ -32,7 +32,7 @@ test('grown pages and their ink survive a reload', async ({ page }) => {
   await drawStroke(page, [[0.3, 0.4], [0.5, 0.5]]);
   await expect(paths(page)).toHaveCount(1);
 
-  await page.waitForTimeout(600);
+  await untilSaved(page, 1);
   await page.reload();
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await expect.poll(() => count(page), { message: 'the grown page was lost' }).toBe(2);

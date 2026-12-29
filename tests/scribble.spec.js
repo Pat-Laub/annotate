@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { openPad, paths, tool, act, drag, drawStroke } = require('./support/pad');
+const { openPad, paths, tool, act, drag, sweep, drawStroke } = require('./support/pad');
 
 // Sweeping back and forth over the same ink, barely advancing -- a scribble.
 // Long enough that the trail freezes several chunks while the gesture is armed.
@@ -12,7 +12,7 @@ const TARGET = [[0.44, 0.34], [0.45, 0.48], [0.46, 0.62]];
 async function scribbleOverAStroke(page) {
   await drawStroke(page, TARGET);
   await tool(page, 'pen').click();
-  await drag(page, SCRIBBLE, 30);
+  await sweep(page, SCRIBBLE, 30);
 }
 
 test('every part of an armed scribble stays faded', async ({ page }) => {
@@ -21,15 +21,7 @@ test('every part of an armed scribble stays faded', async ({ page }) => {
 
   // Draw the scribble without letting go, so the fading can be looked at while
   // the gesture is still live.
-  const box = await page.locator('.ink-surface').boundingBox();
-  const at = ([x, y]) => ({ x: box.x + box.width * x, y: box.y + box.height * y });
-  const first = at(SCRIBBLE[0]);
-  await page.mouse.move(first.x, first.y);
-  await page.mouse.down();
-  for (const p of SCRIBBLE.slice(1)) {
-    const next = at(p);
-    await page.mouse.move(next.x, next.y, { steps: 30 });
-  }
+  await sweep(page, SCRIBBLE, 30, { lift: false });
 
   const state = await page.evaluate(() => {
     const paths = [...document.querySelectorAll('svg.ink-pen path')];
@@ -38,7 +30,6 @@ test('every part of an armed scribble stays faded', async ({ page }) => {
       faded: paths.filter(el => el.classList.contains('ink-fading')).length
     };
   });
-  await page.mouse.up();
 
   expect(state.pieces, 'the trail never froze a chunk').toBeGreaterThan(2);
   expect(state.faded, 'a frozen chunk of the armed scribble is not faded')
@@ -161,10 +152,10 @@ const readLog = page => page.evaluate(() => {
 test('a scribble keeps what it took, and says it took it', async ({ page }) => {
   await openPad(page);
   await scribbleOverAStroke(page);
-  await page.waitForTimeout(600);        // save() is debounced
+  await expect.poll(async () => (await readLog(page)).length,
+    { message: 'nothing was logged' }).toBeGreaterThan(0);
 
   const log = await readLog(page);
-  expect(log.length, 'nothing was logged').toBeGreaterThan(0);
   expect(log.every(x => x.g === 'scribble'), 'not attributed to the scribble').toBe(true);
   expect(log.some(x => x.r === 'target'), 'the ink it took is missing').toBe(true);
   expect(log.some(x => x.r === 'gesture'), 'the scribble itself is missing').toBe(true);
@@ -175,10 +166,10 @@ test('undoing a misfire marks it in the log as one', async ({ page }) => {
   await openPad(page);
   await scribbleOverAStroke(page);
   await act(page, 'undo').click();
-  await page.waitForTimeout(600);
+  await expect.poll(async () => (await readLog(page)).length,
+    { message: 'nothing was logged' }).toBeGreaterThan(0);
 
   const log = await readLog(page);
-  expect(log.length, 'nothing was logged').toBeGreaterThan(0);
   expect(log.every(x => x.u === 1), 'the undo did not mark the erase').toBe(true);
 });
 
@@ -197,8 +188,8 @@ for (const ev of LECTURE) {
       document.addEventListener('send', event => window.inkMessages.push(event.content));
     });
     await tool(page, ev.tool).click();
-    await drag(page, ev.target, 1);
-    await drag(page, ev.scribble, 1);
+    await sweep(page, ev.target);
+    await sweep(page, ev.scribble);
 
     const rubs = await page.evaluate(() =>
       window.inkMessages.filter(m => m.a === 'rub').length);
@@ -223,8 +214,8 @@ for (const { event, points, why } of EARLY) {
       document.addEventListener('send', event => window.inkMessages.push(event.content));
     });
     await tool(page, ev.tool).click();
-    await drag(page, ev.target, 1);
-    await drag(page, ev.scribble.slice(0, points), 1);
+    await sweep(page, ev.target);
+    await sweep(page, ev.scribble.slice(0, points));
 
     const rubs = await page.evaluate(() =>
       window.inkMessages.filter(m => m.a === 'rub').length);

@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { openPad, paths, tool, drawStroke } = require('./support/pad');
+const { openPad, paths, tool, untilSaved, drawStroke } = require('./support/pad');
 
 test('the pad opens ready to draw', async ({ page }) => {
   const failures = [];
@@ -15,7 +15,7 @@ test('a stroke is drawn and survives a reload', async ({ page }) => {
   await drawStroke(page);
   await expect(paths(page)).toHaveCount(1);
 
-  await page.waitForTimeout(600);   // the debounced save
+  await untilSaved(page, 1);
   await page.reload();
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await expect(paths(page)).toHaveCount(1);
@@ -42,7 +42,7 @@ test('a sheet with no ink on it is not painted', async ({ page }) => {
 test('ink is stored packed, not as plain JSON points', async ({ page }) => {
   await openPad(page);
   await drawStroke(page);
-  await page.waitForTimeout(600);   // the debounced save
+  await untilSaved(page, 1);
 
   const stored = await page.evaluate(() => {
     const key = Object.keys(localStorage).find(k => k.startsWith('reveal-ink-v8:'));

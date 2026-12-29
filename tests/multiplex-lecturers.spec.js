@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { paths, tool, act, drag, drawStroke, mod } = require('./support/pad');
+const { paths, tool, act, drag, untilSaved, drawStroke, mod } = require('./support/pad');
 
 // Several devices can present at once: any of them moves the slides and draws,
 // and they stay in step. Each device here is its own browser context, with its
@@ -175,7 +175,7 @@ test('ink rubbed out while a device was away stays rubbed out', async ({ browser
   await strokes(mac, 1, 'the Mac still shows what was rubbed out');
   await strokes(ipad, 1, 'the Mac put back what was rubbed out');
 
-  await ipad.page.waitForTimeout(600);   // longer than save()'s debounce
+  await untilSaved(ipad.page, 1);
   await ipad.page.reload();
   await ipad.page.locator('.ink-surface').waitFor();
   await strokes(ipad, 1);
@@ -407,7 +407,7 @@ test('drawing on a device does not lose the ink it already had saved', async ({ 
   await strokes(mac, 2);
   await drawStroke(ipad.page, [[0.25, 0.8], [0.40, 0.84], [0.55, 0.8]]);
   await strokes(mac, 3);
-  await ipad.page.waitForTimeout(600);
+  await untilSaved(ipad.page, 3);
   await mac.context.close();
   devices = [ipad];
   await ipad.page.reload();

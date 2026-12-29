@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { openPad, paths, tool, act, openMore, drag, drawStroke, mod } = require('./support/pad');
+const { openPad, paths, tool, act, openMore, drag, untilSaved, drawStroke, mod } = require('./support/pad');
 
 // These cover the tools that exist only in this fork. ACTL2131's copy of
 // annotate.js has pen, highlighter and eraser and nothing else, so every
@@ -23,10 +23,33 @@ test('a text box can be typed and kept', async ({ page }) => {
 
   await expect(page.locator('svg.ink-layer.ink-text')).toContainText('Hello pad');
 
-  await page.waitForTimeout(600);
+  await untilSaved(page, 1);
   await page.reload();
   await page.waitForFunction(() => window.Reveal && Reveal.isReady());
   await expect(page.locator('svg.ink-layer.ink-text')).toContainText('Hello pad');
+});
+
+test('a text box can be edited, and emptying it takes it away', async ({ page }) => {
+  await openPad(page);
+  const box = await page.locator('.ink-surface').boundingBox();
+  const text = page.locator('svg.ink-layer.ink-text text');
+  const editor = page.locator('.ink-text-editor');
+  const edit = async (value, key) => {
+    await tool(page, 'text').click();
+    await page.mouse.click(box.x + box.width * 0.32, box.y + box.height * 0.37);
+    await editor.fill(value);
+    await page.keyboard.press(key);
+    await expect(editor).toBeHidden();
+  };
+  await edit('First', `${mod}+Enter`);
+  await edit('Second', `${mod}+Enter`);
+  await expect(text).toHaveText(['Second']);
+
+  await edit('Third', 'Escape');
+  await expect(text, 'Escape kept the edit').toHaveText(['Second']);
+
+  await edit('', `${mod}+Enter`);
+  await expect(text).toHaveCount(0);
 });
 
 test('the text box shows in full screen', async ({ page }) => {
@@ -80,6 +103,25 @@ test('a selection can be copied and pasted', async ({ page }) => {
   await page.keyboard.press(`${mod}+c`);
   await page.keyboard.press(`${mod}+v`);
   await expect(paths(page)).toHaveCount(2);
+});
+
+test('a selection can be carried on to the next slide', async ({ page }) => {
+  await openPad(page);
+  await drawStroke(page, [[0.35, 0.45], [0.45, 0.5], [0.55, 0.45]]);
+  await tool(page, 'select').click();
+  await drag(page, [[0.28, 0.36], [0.62, 0.36], [0.62, 0.60], [0.28, 0.60], [0.28, 0.36]]);
+  const box = () => paths(page).evaluate(el => { const b = el.getBBox(); return [Math.round(b.x), Math.round(b.y)]; });
+  const [x, y] = await box();
+
+  await act(page, 'continue').click();
+  await expect.poll(() => page.evaluate(() => Reveal.getIndices().h)).toBe(1);
+  await expect(page.locator('.ink-selection-box')).toBeVisible();
+  const [nextX, nextY] = await box();
+  expect(nextX).toBe(x);
+  expect(nextY, 'the copy is not at the top of the page').toBeLessThan(y / 2);
+
+  await page.evaluate(() => Reveal.slide(0));
+  await expect(paths(page), 'the original went with it').toHaveCount(1);
 });
 
 test('a selection can be deleted', async ({ page }) => {
@@ -311,4 +353,28 @@ test('the more tray ends with the annotate version', async ({ page }) => {
   await expect(last).toHaveClass(/ink-version/);
   await expect(last).toHaveText(/^Annotate v\d+\.\d+\.\d+$/);
   expect(await last.evaluate(e => e.tagName)).not.toBe('BUTTON');
+});
+
+test('the wheel steps through the colours, and its button swaps pen and highlighter', async ({ page }) => {
+  await openPad(page);
+  await page.clock.install();
+  const inHand = page.locator('.ink-panel .ink-swatch.active');
+  const colours = await page.locator('.ink-panel .ink-swatch').evaluateAll(all => all.map(b => b.dataset.colour));
+  await expect(inHand).toHaveAttribute('data-colour', colours[0]);
+
+  await page.mouse.move(400, 300);
+  // A trackpad sends one push as a burst, which counts as one step.
+  await page.locator('.ink-surface').evaluate(surface => {
+    for (let i = 0; i < 5; i++) {
+      surface.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 40 }));
+    }
+  });
+  await expect(inHand).toHaveAttribute('data-colour', colours[1]);
+  await page.clock.fastForward(300);
+  await page.mouse.wheel(0, -100);
+  await expect(inHand).toHaveAttribute('data-colour', colours[0]);
+
+  await page.mouse.click(400, 300, { button: 'middle' });
+  await expect(tool(page, 'highlighter')).toHaveClass(/active/);
+  await expect(page.locator('.ink-layer path')).toHaveCount(0);
 });

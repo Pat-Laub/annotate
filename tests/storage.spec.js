@@ -9,6 +9,7 @@ async function refuseInkSaves(page, error) {
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
       if (String(key).indexOf('reveal-ink-v8:') === 0) {
+        window.refused = true;
         const e = new Error(message);
         e.name = name;
         throw e;
@@ -31,6 +32,6 @@ test('storage turned off is not warned about', async ({ page }) => {
   await refuseInkSaves(page, 'SecurityError');
   await openPad(page);
   await drawStroke(page);
-  await page.waitForTimeout(800);
+  await page.waitForFunction(() => window.refused);
   await expect(page.locator('.ink-warning')).toBeHidden();
 });
