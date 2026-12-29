@@ -3057,7 +3057,7 @@
     }
 
     var parent = deckFrame();
-    parent.appendChild(panel);
+    (parent.deckOverlay || parent).appendChild(panel);  // which a zoom leaves alone
     dragPanel(panel.querySelector('.ink-grip'));
     // `touch-action: none` keeps the browser from scrolling with a finger that
     // moves on the panel, but not from taking a quick one as a fling -- a
