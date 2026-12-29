@@ -163,9 +163,9 @@ window.RevealMultiplex = {
 		// accidentally opened in Display mode looks like: the first swipe
 		// announces it rather than silently doing nothing.
 		//
-		// Only the slide is held back. Ink keeps arriving and is drawn on the
-		// slide it was made on, so returning live finds the deck written up to
-		// date rather than replaying the interval.
+		// Only the slide and the overview are held back. Ink keeps arriving and is
+		// drawn on the slide it was made on, so returning live finds the deck
+		// written up to date rather than replaying the interval.
 		var detached = false, missed = null, chip = null;
 
 		// Element fullscreen paints only the fullscreen element's subtree, so
@@ -286,7 +286,7 @@ window.RevealMultiplex = {
 			} else if ( message.to && message.at < at && ( message.content || {} ).a !== 'all' ) {
 				return;   // an answer from a window further behind than this one; ink is merged, so still wanted
 			}
-			if ( message.content ) {
+			if ( message.content && !( detached && message.content.a === 'overview' ) ) {
 				var event = new CustomEvent( 'received' );
 				event.content = message.content;
 				event.local = local;
