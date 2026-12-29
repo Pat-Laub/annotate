@@ -234,6 +234,41 @@ test('a moved stroke is moved everywhere, not copied', async ({ browser }) => {
   await strokes(ipad, 1, 'the stroke came back where it was');
 });
 
+// A drag that has not been let go of yet.
+async function hold(device, points) {
+  const box = await device.page.locator('.ink-surface').boundingBox();
+  const [first, ...rest] = points.map(([x, y]) => [box.x + box.width * x, box.y + box.height * y]);
+  await device.page.mouse.move(...first);
+  await device.page.mouse.down();
+  for (const p of rest) await device.page.mouse.move(...p, { steps: 5 });
+}
+const letGo = device => device.page.mouse.up();
+const AROUND_MIDDLE = [[0.2, 0.42], [0.6, 0.42], [0.6, 0.62], [0.2, 0.62], [0.2, 0.42]];
+
+// Where an item is on the screen, to the pixel or so.
+const box = (device, item) => device.page.locator(item).first().evaluate(el => {
+  const b = el.getBoundingClientRect();
+  return [b.x, b.y, b.width, b.height].map(v => Math.round(v / 2));
+});
+const sameBox = async (one, other, item, message) =>
+  expect.poll(() => box(other, item), { message }).toEqual(await box(one, item));
+
+test('a device joining while a selection is being moved gets it once', async ({ browser }) => {
+  const ipad = await join(browser);
+  await drawStroke(ipad.page, MIDDLE);
+  await tool(ipad.page, 'select').click();
+  await drag(ipad.page, AROUND_MIDDLE);
+  await hold(ipad, [[0.40, 0.52], [0.45, 0.60]]);
+
+  const mac = await join(browser);
+  const surface = await ipad.page.locator('.ink-surface').boundingBox();
+  await ipad.page.mouse.move(surface.x + surface.width * 0.5, surface.y + surface.height * 0.7, { steps: 5 });
+  await letGo(ipad);
+  await strokes(mac, 1, 'the Mac kept a copy from partway through the move');
+  await strokes(ipad, 1);
+  await sameBox(ipad, mac, 'svg.ink-pen path');
+});
+
 test('a device joining halfway through a stroke gets the whole of it', async ({ browser }) => {
   const ipad = await join(browser);
   await tool(ipad.page, 'pen').click();
