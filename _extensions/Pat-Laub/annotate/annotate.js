@@ -230,8 +230,8 @@
   var held = null;           // the tool the right button borrowed the eraser from
   var armed = false;         // the live stroke has been recognised as a scribble
   var marked = [];           // strokes the eraser or scribble takes when let go
-  // Ink a scribble on *another* window has marked. Held against the strokes
-  // rather than their paths, which a slide change or a redraw replaces.
+  // Ink an eraser or scribble on *another* window has marked. Held against the
+  // strokes rather than their paths, which a redraw replaces.
   var fading = new WeakSet();
   var selected = [];         // strokes enclosed by the current lasso
   var lasso = null;          // { p, el } while a selection loop is being drawn
@@ -631,12 +631,18 @@
   // goes when the eraser is lifted — the same two steps as the scribble
   // gesture, so a slip can be seen and undone before it costs anything.
   function erase(x, y) {
-    strokes().forEach(function (s) {
-      if (marked.indexOf(s) !== -1 || !touches(s, x, y)) return;
-      if (!marked.length) snapshot();  // one undo entry per drag, not per stroke
-      marked.push(s);
-      fade(s);
-    });
+    var under = strokes().filter(function (s) { return touches(s, x, y); });
+    if (under.length && !marked.length) snapshot();  // one undo entry per drag, not per stroke
+    mark(under);
+  }
+
+  // Without telling the other screens, the ink simply vanishes there, while this
+  // one has watched it fade first. `id` is the stroke doing the scribbling.
+  function mark(list, id) {
+    var fresh = list.filter(function (s) { return marked.indexOf(s) === -1; });
+    if (!fresh.length) return;
+    fresh.forEach(function (s) { marked.push(s); fade(s); });
+    send({ a: 'mark', i: id, k: slideKey(), m: fresh.map(inkKey) });
   }
 
   // The log of what was erased is read back because a lecture is not one page
@@ -1399,6 +1405,11 @@
     if (changed) render();
   }
 
+  // The strokes a message from another window names.
+  function named(msg) {
+    return (ink[msg.k] || []).filter(function (s) { return msg.m.indexOf(inkKey(s)) >= 0; });
+  }
+
   // Whether this window applies what arrives is the transport's business, not
   // this file's: it is handed the messages meant for it and no others.
   function receive(msg, local) {
@@ -1435,8 +1446,7 @@
       render();
     } else if (msg.a === 'mark') {
       flush();
-      (ink[msg.k] || []).forEach(function (s) {
-        if (msg.m.indexOf(inkKey(s)) < 0) return;
+      named(msg).forEach(function (s) {
         fading.add(s);
         fade(s);
       });
@@ -2191,18 +2201,8 @@
   // given back — scribble on across more ink and it joins them. What faded is
   // what goes.
   function scribble() {
-    var fresh = [];
-    scribbleTargets(live.stroke).forEach(function (s) {
-      if (marked.indexOf(s) !== -1) return;
-      marked.push(s);
-      fresh.push(inkKey(s));
-      fade(s);
-    });
-    if (!marked.length) return;
-    // Without this the ink simply vanishes on the other screens, while this one
-    // has watched it fade for a second first.
-    if (fresh.length) send({ a: 'mark', i: live.id, k: slideKey(), m: fresh });
-    if (armed) return;
+    mark(scribbleTargets(live.stroke), live.id);
+    if (!marked.length || armed) return;
     armed = true;
     live.trail.fade();
     sync();
@@ -3118,6 +3118,7 @@
       // Moved on from another device, with the pen down here: what a scribble or
       // the eraser had marked is on the slide just left, and stays.
       if (live || erasing) { marked = []; finishGesture(); }
+      fading = new WeakSet();
       if (editing) finishText(true);
       render();
       reclip();

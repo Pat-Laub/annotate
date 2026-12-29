@@ -243,6 +243,7 @@ async function hold(device, points) {
   for (const p of rest) await device.page.mouse.move(...p, { steps: 5 });
 }
 const letGo = device => device.page.mouse.up();
+const fading = (device, n, message) => expect(device.page.locator('.ink-layer .ink-fading'), message).toHaveCount(n);
 const AROUND_MIDDLE = [[0.2, 0.42], [0.6, 0.42], [0.6, 0.62], [0.2, 0.62], [0.2, 0.42]];
 
 // Where an item is on the screen, to the pixel or so.
@@ -252,6 +253,40 @@ const box = (device, item) => device.page.locator(item).first().evaluate(el => {
 });
 const sameBox = async (one, other, item, message) =>
   expect.poll(() => box(other, item), { message }).toEqual(await box(one, item));
+
+test('ink under the eraser fades everywhere before it goes', async ({ browser }) => {
+  const ipad = await join(browser), mac = await join(browser);
+  await drawStroke(ipad.page, HIGH);
+  await drawStroke(ipad.page, LOW);
+  await strokes(mac, 2);
+
+  await tool(ipad.page, 'eraser').click();
+  await hold(ipad, HIGH);
+  await fading(ipad, 1);
+  await fading(mac, 1, 'the Mac was not told what the eraser is over');
+  await strokes(mac, 2);
+  await letGo(ipad);
+  await strokes(mac, 1);
+  await fading(mac, 0);
+});
+
+test('ink the eraser was over when the slide changed is not left faded', async ({ browser }) => {
+  const ipad = await join(browser), mac = await join(browser);
+  await drawStroke(ipad.page, HIGH);
+  await strokes(mac, 1);
+  await tool(ipad.page, 'eraser').click();
+  await hold(ipad, HIGH);
+  await fading(mac, 1);
+
+  await go(mac, 1);
+  await onSlide(ipad, 1);
+  await letGo(ipad);
+  await go(mac, 0);
+  await onSlide(ipad, 0);
+  await strokes(mac, 1);
+  await fading(ipad, 0);
+  await fading(mac, 0, 'the Mac still shows it as about to go');
+});
 
 test('a device joining while a selection is being moved gets it once', async ({ browser }) => {
   const ipad = await join(browser);
