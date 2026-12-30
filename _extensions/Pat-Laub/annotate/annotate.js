@@ -23,8 +23,6 @@
 // Styling — and why there is a layer per tool — is in annotate.scss.
 (function () {
   if (!window.perfectFreehand) return;
-  // The release this is; release-extension.sh refuses a tag that disagrees.
-  var VERSION = '0.58.0';
   var getStroke = perfectFreehand.getStroke;
 
   /* ---------------------------- configuration ---------------------------- */
@@ -3031,7 +3029,7 @@
         option('data-act', 'download', 'Export annotations') +
         option('data-act', 'upload', 'Import annotations') +
         '<hr>' +
-        '<div class="ink-version">Annotate v' + VERSION + '</div>' +
+        '<div class="ink-version">Annotate v' + Reveal.getConfig().annotate.version + '</div>' +
       '</div>';
 
     // The file to load is chosen with an input the panel keeps out of sight;

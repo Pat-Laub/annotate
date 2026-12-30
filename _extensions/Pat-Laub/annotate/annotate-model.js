@@ -86,8 +86,8 @@
   // stylus pressure ON the runs were constantly interrupted and the damage was
   // mild. With pressure off every point carries a flat 0.5, the guard can never
   // fire, and the rule ran unopposed -- it discarded 47% of a real page of
-  // handwriting on its own. `test/annotate-model.test.js` keeps a todo test
-  // that still describes it.
+  // handwriting on its own. `test/annotate-model.test.js` has a test
+  // that shows it.
   //
   // `step` is off because what it bought is no longer needed. It is not
   // destructive the way `flat` is -- it only skips an incoming sample, never

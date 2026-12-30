@@ -1,6 +1,7 @@
 #!/bin/sh
 # Publish the extension payload, minified, on its own branch, for consumers to vendor with
-#   git subtree add --prefix=_extensions/Pat-Laub/scribble <repo> <tag> --squash
+#   git subtree add --prefix=_extensions/Pat-Laub/annotate <repo> <tag> --squash
+# The tag is the version in _extension.yml.
 #
 # `git subtree split` cannot be used here: this repo *contains* another subtree
 # (Pat-Laub/lecture-slides, for the fixture decks), and split dies on that
@@ -11,12 +12,10 @@ set -eu
 
 PREFIX=_extensions/Pat-Laub/annotate
 BRANCH=dist
-TAG=${1:?usage: release-extension.sh <tag>}
-
-version=$(git show "HEAD:$PREFIX/annotate.js" |
-  sed -n "s/^  var VERSION = '\\(.*\\)';/\\1/p")
-[ "annotate-dist-v$version" = "$TAG" ] || {
-  echo "annotate.js says VERSION $version; bump it to match $TAG"; exit 1; }
+TAG=v$(git show "HEAD:$PREFIX/_extension.yml" | sed -n 's/^version: //p')
+if git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null; then
+  echo "$TAG is already released; raise the version in _extension.yml"; exit 1
+fi
 
 # Consumers get minified scripts; main keeps the commented source.
 export GIT_INDEX_FILE=$(mktemp)
@@ -35,6 +34,6 @@ else
   commit=$(git commit-tree "$tree" -m "$TAG")
 fi
 git branch -f "$BRANCH" "$commit"
-git tag -f -a -m "$(git rev-parse HEAD)" "$TAG" "$commit"
+git tag -a -m "$(git rev-parse HEAD)" "$TAG" "$commit"
 echo "$BRANCH -> $commit  ($TAG)"
 git ls-tree --name-only "$commit"

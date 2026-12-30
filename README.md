@@ -175,9 +175,13 @@ than the ink layers — that is the element that actually takes it, and
 
 ## Releasing
 
+Raise the version in `_extension.yml` and commit it, then
+
 ```sh
-./scripts/release-extension.sh annotate-dist-v0.1.0
+./scripts/release-extension.sh
 ```
+
+which tags it as `vX.Y.Z`.
 
 Consumers vendor the payload branch:
 
