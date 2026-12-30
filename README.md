@@ -175,15 +175,9 @@ than the ink layers — that is the element that actually takes it, and
 
 ## Releasing
 
-Raise the version in `_extension.yml` and commit it, then
-
-```sh
-./scripts/release-extension.sh
-```
-
-which tags it as `vX.Y.Z`.
-
-Consumers vendor the payload branch:
+Raise the version in `_extension.yml` and commit it, then run `release-extension`,
+which minifies the scripts and tags the extension's folder on its own as `vX.Y.Z`.
+Projects pick the release up with `update-extensions`, and add it the first time with
 
 ```sh
 git subtree add --prefix=_extensions/Pat-Laub/annotate <repo> <tag> --squash
