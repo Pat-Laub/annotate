@@ -251,7 +251,7 @@ test('the chip shows on a deck that was ready before the plugin', async ({ page 
     await route.fulfill({ response, body });
   });
   await page.route('**/late.js', async route => {
-    await page.waitForFunction(() => document.querySelector('.reveal.ready'));
+    await page.waitForFunction(() => document.querySelector('.reveal.ready'), null, { polling: 50 });
     await route.fulfill({ contentType: 'text/javascript', body: '' });
   });
   await openProjected(page);
