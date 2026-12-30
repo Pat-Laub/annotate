@@ -1,3 +1,4 @@
+const fs = require('fs');
 const { test, expect } = require('@playwright/test');
 const { openPad, paths, tool, act, openMore, drag, untilSaved, drawStroke, mod } = require('./support/pad');
 
@@ -346,12 +347,13 @@ test('the swatches start on blue and end on black', async ({ page }) => {
 
 // The tray names the release in hand, so a reload can be seen to have fetched
 // a new one. It is a label, not a control.
-test('the more tray ends with the annotate version', async ({ page }) => {
+test('the more tray ends with the version in _extension.yml', async ({ page }) => {
+  const [, version] = fs.readFileSync('_extensions/Pat-Laub/annotate/_extension.yml', 'utf8').match(/^version: (.+)$/m);
   await openPad(page);
   await openMore(page);
   const last = page.locator('.ink-more > :last-child');
   await expect(last).toHaveClass(/ink-version/);
-  await expect(last).toHaveText(/^Annotate v\d+\.\d+\.\d+$/);
+  await expect(last).toHaveText(`Annotate v${version}`);
   expect(await last.evaluate(e => e.tagName)).not.toBe('BUTTON');
 });
 
